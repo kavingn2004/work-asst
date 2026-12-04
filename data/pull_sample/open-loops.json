@@ -1,0 +1,20 @@
+{
+  "by_owner": {"kavin": 2, "other": 1},
+  "freshness": {"fetched_at": "2026-12-04T10:00:00.000Z"},
+  "loops": [
+    {"id": "recSYN0000000001", "loop_id": "LOOP-1700000000001-SYN1", "title": "Synthetic kavin loop one", "owner": "kavin",
+     "status": "open", "age_days": 3, "raised_at": "2026-12-01T09:30:00.000Z", "raised_by": "lead", "note": "Synthetic note one",
+     "closed_at": null, "airtable": {"base": "appSYN", "table": "tblSYN", "record_id": "recSYN0000000001", "url": "https://airtable.com/appSYN/tblSYN/recSYN0000000001"}},
+    {"id": "recSYN0000000002", "loop_id": null, "title": "Synthetic kavin loop without loop id", "owner": "kavin",
+     "status": "in progress", "age_days": 1, "raised_at": "2026-12-03T12:00:00.000Z", "raised_by": "lead", "note": null,
+     "closed_at": null, "airtable": {"base": "appSYN", "table": "tblSYN", "record_id": "recSYN0000000002", "url": "https://airtable.com/appSYN/tblSYN/recSYN0000000002"}},
+    {"id": "recSYN0000000003", "loop_id": "LOOP-1700000000003-SYN3", "title": "Synthetic loop of another builder", "owner": "other",
+     "status": "open", "age_days": 2, "raised_at": "2026-12-02T08:00:00.000Z", "raised_by": "lead", "note": "",
+     "closed_at": null, "airtable": {"base": "appSYN", "table": "tblSYN", "record_id": "recSYN0000000003", "url": "https://airtable.com/appSYN/tblSYN/recSYN0000000003"}},
+    {"id": "recSYN0000000004", "loop_id": "LOOP-1700000000004-SYN4", "title": "Synthetic kavin loop, closed", "owner": "kavin",
+     "status": "closed", "age_days": 9, "raised_at": "2026-11-25T08:00:00.000Z", "raised_by": "lead", "note": "done",
+     "closed_at": "2026-12-03T18:00:00.000Z", "airtable": {"base": "appSYN", "table": "tblSYN", "record_id": "recSYN0000000004", "url": "https://airtable.com/appSYN/tblSYN/recSYN0000000004"}}
+  ],
+  "open_count": 3,
+  "status_history_note": "synthetic"
+}

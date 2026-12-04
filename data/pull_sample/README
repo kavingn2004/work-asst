@@ -1,0 +1,2 @@
+SYNTHETIC from dashboard types 2026-12-04, replace with real captures before enabling the timer.
+open-loops.json = GET /api/open-loops, decision-watches.json = GET /api/bays/decision-watches (response bodies as returned).

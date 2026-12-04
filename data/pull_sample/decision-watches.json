@@ -1,0 +1,19 @@
+{
+  "counts": {"watching": 3, "answered": 1},
+  "posted_today": 0,
+  "rule": "synthetic",
+  "watches": [
+    {"watch_id": "DW-1700000000011-SYW1", "status": "watching", "state": "waiting", "decision": "Synthetic kavin watch one",
+     "owner_user_id": "U0BNQGG020Y", "owner_name": "Kavin", "next_step": "Synthetic next step", "thread_link": "https://slack.example/archives/C1/p1",
+     "record": {"kind": "loop", "id": "recSYN0000000001"}, "next_action_at": "2026-12-05T04:30:00.000Z", "overdue": false},
+    {"watch_id": "DW-1700000000012-SYW2", "status": "watching", "state": "waiting", "decision": "Synthetic kavin watch, name only",
+     "owner_user_id": "", "owner_name": "Kavin S", "next_step": null, "thread_link": "https://slack.example/archives/C1/p2",
+     "record": null, "next_action_at": null, "overdue": true},
+    {"watch_id": "DW-1700000000013-SYW3", "status": "watching", "state": "waiting", "decision": "Synthetic watch of another person",
+     "owner_user_id": "U0OTHER00000", "owner_name": "Other", "next_step": "x", "thread_link": "https://slack.example/archives/C1/p3",
+     "record": null, "next_action_at": null, "overdue": false},
+    {"watch_id": "DW-1700000000014-SYW4", "status": "answered", "state": "done", "decision": "Synthetic kavin watch, answered",
+     "owner_user_id": "U0BNQGG020Y", "owner_name": "Kavin", "next_step": "", "thread_link": "https://slack.example/archives/C1/p4",
+     "record": null, "next_action_at": null, "overdue": false}
+  ]
+}
