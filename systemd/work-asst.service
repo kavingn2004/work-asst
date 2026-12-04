@@ -1,0 +1,10 @@
+[Unit]
+Description=work asst page (drafts + loops) on 127.0.0.1:8765
+
+[Service]
+WorkingDirectory=%h/projects/personal/work-asst
+ExecStart=%h/projects/personal/work-asst/.venv/bin/python -m app.server
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

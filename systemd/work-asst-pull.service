@@ -1,0 +1,7 @@
+[Unit]
+Description=work asst: read-only pull of loops and watches from the dashboard via Chrome
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/projects/personal/work-asst
+ExecStart=%h/projects/personal/work-asst/.venv/bin/python -m app.pull
