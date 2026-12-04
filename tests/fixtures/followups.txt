@@ -1,0 +1,487 @@
+==================================================
+FWSU - Flash firmware 1.8.3 - due 2026-12-04
+==================================================
+
+About loop:
+Loop LOOP-1796320989163-FWSU (Open). Flash UNO firmware 1.8.3 on the rack.
+
+How to close:
+1. Settle the version clash: the 30 Nov report says 1.8.3, but the repo's 1.8.3 is the 3 Dec water-probe fix (PR #63).
+2. Attach the flash output (bytes written and verified) and the PR link to the loop record.
+3. Post the close msg.
+
+Close msg:
+Loop: LOOP-1796320989163-FWSU
+
+Firmware 1.8.3 is flashed on the rack UNO: <flash output: bytes written and verified, date>.
+Code: https://github.com/bhanetworkgh/vfarm-edge/pull/63 (water probe found again after a reconnect).
+
+Closing this loop.
+
+==================================================
+L7G2 - Rover drive service fixes - due 2026-12-04
+==================================================
+
+About loop:
+Loop LOOP-1796320989164-L7G2 (Open). Fix the 8 review findings on the land rover drive service.
+
+How to close:
+Post the PR link on the loop record, then the close msg.
+
+Close msg:
+Loop: LOOP-1796320989164-L7G2
+
+All 8 review findings on the land rover drive service are fixed and merged in PR #61: https://github.com/bhanetworkgh/vfarm-edge/pull/61
+- Stop during a pass ends it where the rover is (no drive home on its own).
+- The pass waits only for its own move; other commands or errors cannot end it early.
+- state.json carries a run id, so a new pass is never ended by the last one.
+- Position updates about once a second while moving, saved twice a second (not 50 times).
+- One temp file per state write; a bad ROVER_MAX_DISTANCE_MM logs one clear error; the USB camera recovers by itself.
+Each fix has a test that fails without it. 411 tests pass.
+
+Closing this loop.
+
+==================================================
+QZEU - PR mapping and NFT frame bill total - due 2026-12-04
+==================================================
+
+About loop:
+Loop LOOP-1796320989165-QZEU (Open). Map the PRs and give the NFT frame bill total.
+
+How to close:
+Attach the DEFAB bill and the PR links to the loop record, then the close msg.
+
+Close msg:
+Loop: LOOP-1796320989165-QZEU
+
+PRs merged into develop on 3 Dec:
+- #61 land rover drive service + review fixes: https://github.com/bhanetworkgh/vfarm-edge/pull/61
+- #62 arm touch taught on the rover: https://github.com/bhanetworkgh/vfarm-edge/pull/62
+- #63 UNO firmware 1.8.3, water probe re-detect: https://github.com/bhanetworkgh/vfarm-edge/pull/63
+- #64 uno-agent archives stored in Git LFS: https://github.com/bhanetworkgh/vfarm-edge/pull/64
+
+NFT frame from DEFAB: Rs 15,387.34 + tax Rs 2,769.72 = Rs 18,157.06, paid, bill attached.
+
+Closing this loop.
+
+==================================================
+UGHD - First Land Rover power-up - due 2026-12-04
+==================================================
+
+About loop:
+Loop LOOP-1795456936083-UGHD (In Progress). First power-up with the wheels off the ground, then a slow floor drive.
+
+How to close:
+Attach a short video of the floor drive (or the wheel test notes) to the loop record, then the close msg.
+
+Close msg:
+Loop: LOOP-1795456936083-UGHD
+
+Land rover powered up and driven:
+- 2 Dec: every wheel one by one, in pairs and all four, forward and back at 40 % for 2 s, wheels off the ground; all turned.
+- 3 Dec: floor drive, measured speed 260 mm/s at 40 % (78 cm in 3 s); go-to test 20 cm out and back; rover stayed at 0 after a reboot.
+Proof: <video link>
+
+Closing this loop.
+
+==================================================
+ISHV - Codex row 540 proof type (check) - urgent - due 2026-12-04
+==================================================
+
+About loop:
+Watch DW-1795199802687-ISHV (escalated). Codex row 540, 20 Nov relay re-solder session: Proof type was empty.
+
+How to close:
+Reply is posted (reason: unclear; proof type live_natural + evidence). Genie failed twice on credits (402).
+Open Codex row 540 and check Proof type = live_natural and the links are there. If empty, ask Destiny / Jason to write it.
+
+Close msg:
+
+
+==================================================
+P4FN - Tomato cabinet status (relay log done) - due 2026-12-07
+==================================================
+
+About loop:
+Watch DW-1795184196535-P4FN (Jason). Thread: https://bayshorizonnetwork.slack.com/archives/C0ASMPYQLG3/p1795156446221919
+Same ask as loop LOOP-1796137546803-G3VH.
+1) Relay test-run log D3-D10, D13: DONE (30 Nov report, Pilot1_rack_completed_2026-11-30.pdf).
+2) Cabinet / tomato status: plant count; growth, stress, disease, fruit-set; temp, humidity, watering, lights; other faults; what blocks a serious production grow.
+Said in thread: tomato status on Monday 7 Dec.
+
+How to close:
+1. Attach the 30 Nov PDF to the 30 Nov Codex row / loop G3VH.
+2. Write the tomato status at the cabinet and add it to the close msg.
+3. Post in the thread and on loop G3VH.
+
+Close msg:
+@Jason Bays @Genie cc @Jeganathan
+1) Relay test-run log after the re-solder: done on 30 Nov, report attached (Pilot1_rack_completed_2026-11-30.pdf).
+
+- Direct to the board, 11:48-11:51 UTC, all loads connected (incl. the 240 V drain valve): every channel CH1-CH9 (D3-D10, D13) switched ON for 3 s then OFF, every message logged with UTC time. 9 / 9 pass. 18 test commands, each reached the board once: 0 duplicates, 0 failed results, 0 UNO resets.
+- From the dashboard, 12:41-12:44 UTC: every channel switched with the dashboard buttons, screenshot of each ON and OFF. 9 / 9 pass, 0 duplicates, 0 resets. The pump start was correctly refused with the valve closed.
+- In both tests only the commanded relay switched, and none stayed on after OFF.
+- Remaining anomalies: none on the relays. The duplicate-command cause (the agent re-sending its own copy) was fixed before the test in uno-agent 0.4.2-0.4.4, commit f7d4934.
+- Also in the report: pH hand-meter check and recalibration (probe slope 96 % of ideal, board CALIBRATED, reading steady).
+
+Report also attached on <Codex row for the 30 Nov session / loop LOOP-1796137546803-G3VH>.
+
+2) Cabinet / tomato status: I will post it on Monday 7 Dec.
+
+==================================================
+L4WA - Stage 1 record (RL74) - due 2026-12-07
+==================================================
+
+About loop:
+Watch DW-1796064111692-RL74. Loop LOOP-1791587880697-L4WA. Thread: https://bayshorizonnetwork.slack.com/archives/C0ASMPYQLG3/p1795156446221919
+Confirm the 30 Nov relay and pH work meets L4WA; create the real Stage 1 record for the Pilot 1 rack with f7d4934 and the 30 Nov test runs.
+Said in thread: both on Monday 7 Dec.
+
+How to close:
+1. Check with Jegan / Jason first (Jason's 21 Nov rule keeps the Stage 1 gate as is).
+2. Create the Stage 1 record with f7d4934 and the 30 Nov PDF attached.
+3. Confirm with Jegan against L4WA's criteria.
+
+Close msg:
+@Jason Bays @Genie cc @Jeganathan
+L4WA (LOOP-1791587880697-L4WA) status from my side:
+
+Conditions on my rack:
+1. Safety firmware: done. UNO runs 1.8.3 with a max-run timer on every relay (since 1.3.0) and a 2 s watchdog that turns every relay off on reset (since 1.4.1).
+2. Board A power: done. Relay board on its own 5 V supply, GND joined to the UNO (LOOP-1791566756404-MXWL, closed).
+3. pH calibration: done on 30 Nov, commit f7d4934 (https://github.com/bhanetworkgh/vfarm-edge/commit/f7d493403c4b625776b8cb9b07762b9e23cb746b). On 2 Dec all 480 pH readings were inside 0-14, latest 5.58.
+
+Still missing for L4WA, I will do both on Monday 7 Dec:
+- The real Stage 1 record for the Pilot 1 rack, with f7d4934 and the test runs attached.
+- A documented relay test-run log cycling D3-D10 and D13 (also owed on DW-1795184196535-P4FN).
+
+Once the Stage 1 record is in, Jegan and I will confirm the relay and pH work against L4WA's criteria on it.
+
+==================================================
+G3VH - Relay and pH closeout - due 2026-12-07
+==================================================
+
+About loop:
+Loop LOOP-1796137546803-G3VH (Open). Stop duplicate relay commands, rerun the relay test with logging, calibrate pH, give tomato status.
+
+How to close:
+Duplicate commands fixed, relay test logged and pH calibrated: all in the 30 Nov PDF. Only the tomato status is left (same as P4FN). Attach the PDF and the tomato status to the loop, then close.
+
+Close msg:
+
+
+==================================================
+1G7A - 018M alert_events ADR (PR #109) - due 2026-12-08
+==================================================
+
+About loop:
+Watch DW-1793621770574-1G7A. Loop LOOP-1788044070645-018M. bha_cst PR #109: https://github.com/bhanetworkgh/bha_cst/pull/109
+My choices: Option C; 90 days; KD-1 yes (org sees all farms, farm admin/operator see their farm); KD-2 365 days for critical.
+
+How to close:
+1. Post the coordination message (Destiny, Jason, Ahad, Genie, cc Jegan) and the PR comment.
+2. Destiny and Jason confirm; Ahad fixes item 10 / test 4.
+3. Approve and merge #109, post the link on the loop, close.
+
+Close msg:
+
+
+==================================================
+HYQL - Sanshiba vendor email - due 2026-12-05
+==================================================
+
+About loop:
+Loop LOOP-1796137546802-HYQL (In Progress). Send the v2 fabrication package email to the PCB vendor.
+
+How to close:
+Attach a screenshot of the sent mail to the loop, then the close msg.
+
+Close msg:
+
+
+==================================================
+LOB8 - Measure ESP32-S3 header spacing - due 2026-12-05
+==================================================
+
+About loop:
+Loop LOOP-1795565735429-LOB8 (In Progress). Measure the ESP32-S3 dev board header spacing on the physical board.
+
+How to close:
+Measure with calipers, photo with the reading, attach to the loop, then the close msg.
+
+Close msg:
+
+
+==================================================
+97UU - Solenoid valve and Land Rover box proof - due 2026-12-05
+==================================================
+
+About loop:
+Loop LOOP-1795456936085-97UU (Open). Photos and a short video of the solenoid valve working at the rack, plus photos of the built Land Rover box.
+
+How to close:
+Take the photos and video, attach to the loop, then the close msg.
+
+Close msg:
+
+
+==================================================
+5AJ4 - Read the loop - due 2026-12-05
+==================================================
+
+About loop:
+Loop LOOP-1795128923582-5AJ4. Title was cut in Bays' read (earlier list: a line on what can be promised to early buyers at the Front Door about feeding accuracy, pH reliability and arm readiness).
+
+How to close:
+Read the loop on the dashboard, then do it or reply with a date / close.
+
+Close msg:
+
+
+==================================================
+Read the other 31 loops - due 2026-12-05
+==================================================
+
+About loop:
+Bays' nudge says 43 open or in-progress loops on my table; only 12 ids came through.
+
+How to close:
+Open dashboard.bhanetwork.org/open-loops (Kavin table) and add the rest here.
+
+Close msg:
+
+
+==================================================
+940Q - Single-sided Edge board fabrication - due 2026-12-11
+==================================================
+
+About loop:
+Loop LOOP-1795726507423-940Q (Open). Fabricate the single-sided board at the local PCB maker, then test sensors and relays on it.
+
+How to close:
+Waits for the vendor's boards. Then test on the rack and attach the results.
+
+Close msg:
+
+
+==================================================
+36AL - Drain-limit grace value confirmation - due 2026-12-11
+==================================================
+
+About loop:
+Loop LOOP-1796146396953-36AL (Open). After the deploy, confirm the live grace value on the drain-cycle-failed alert rule and the schedule version change, log both as a level-3 event.
+
+How to close:
+Check the live values, log the level-3 event, attach, close.
+
+Close msg:
+
+
+==================================================
+57ST - Second review of drain-limit PRs - due 2026-12-11
+==================================================
+
+About loop:
+Loop LOOP-1796146396952-57ST (Open). Get a recorded second review of the drain-limit PRs (agent 0.4.5 and the API/UI grace change).
+
+How to close:
+Ask a reviewer, link the recorded review, close.
+
+Close msg:
+
+
+==================================================
+37U8 - LOOP-1791223536113-194I kiosk: re-date or close - urgent - due 2026-12-04
+==================================================
+
+About loop:
+Watch DW-1795007392460-37U8 (escalated, still owed): LOOP-1791223536113-194I kiosk: re-date or close.
+
+How to close:
+Reply in its thread today with one of: done + proof link on the record / a new date / "no longer mine, please close".
+
+Close msg:
+
+
+==================================================
+MFB8 - Stage 1 maintenance-window line - urgent - due 2026-12-04
+==================================================
+
+About loop:
+Watch DW-1795016450028-MFB8 (escalated, still owed): Stage 1 maintenance-window line.
+
+How to close:
+Reply in its thread today with one of: done + proof link on the record / a new date / "no longer mine, please close".
+
+Close msg:
+
+
+==================================================
+TV4R - J1 160 deg test, Tray A drain timing, named loops - urgent - due 2026-12-04
+==================================================
+
+About loop:
+Watch DW-1794887080884-TV4R (escalated, still owed): J1 160 deg test, Tray A drain timing, named loops.
+
+How to close:
+Reply in its thread today with one of: done + proof link on the record / a new date / "no longer mine, please close".
+
+Close msg:
+
+
+==================================================
+0O3L - Tray A drain timing and expected_duration - urgent - due 2026-12-04
+==================================================
+
+About loop:
+Watch DW-1794572178931-0O3L (escalated, still owed): Tray A drain timing and expected_duration.
+
+How to close:
+Reply in its thread today with one of: done + proof link on the record / a new date / "no longer mine, please close".
+
+Close msg:
+
+
+==================================================
+5VA2 - Coimbatore site additions to the P1 Operating Guide - urgent - due 2026-12-04
+==================================================
+
+About loop:
+Watch DW-1793982684071-5VA2 (escalated, still owed): Coimbatore site additions to the P1 Operating Guide.
+
+How to close:
+Reply in its thread today with one of: done + proof link on the record / a new date / "no longer mine, please close".
+
+Close msg:
+
+
+==================================================
+3M6E - pollination-arm follow-ups, five items - urgent - due 2026-12-04
+==================================================
+
+About loop:
+Watch DW-1793993084910-3M6E (escalated, still owed): pollination-arm follow-ups, five items.
+
+How to close:
+Reply in its thread today with one of: done + proof link on the record / a new date / "no longer mine, please close".
+
+Close msg:
+
+
+==================================================
+6ZPB - kiosk v0 state buckets - urgent - due 2026-12-04
+==================================================
+
+About loop:
+Watch DW-1793094310095-6ZPB (escalated, still owed): kiosk v0 state buckets.
+
+How to close:
+Reply in its thread today with one of: done + proof link on the record / a new date / "no longer mine, please close".
+
+Close msg:
+
+
+==================================================
+09C8 - 2-4 week priority stack - urgent - due 2026-12-04
+==================================================
+
+About loop:
+Watch DW-1793041225507-09C8 (escalated, still owed): 2-4 week priority stack.
+
+How to close:
+Reply in its thread today with one of: done + proof link on the record / a new date / "no longer mine, please close".
+
+Close msg:
+
+
+==================================================
+JD6Q - 5V 3A Pi supply and burn-in - urgent - due 2026-12-04
+==================================================
+
+About loop:
+Watch DW-1793025627562-JD6Q (escalated, still owed): 5V 3A Pi supply and burn-in.
+
+How to close:
+Reply in its thread today with one of: done + proof link on the record / a new date / "no longer mine, please close".
+
+Close msg:
+
+
+==================================================
+4DP0 - drain-cycle contract and BHARAG/CST cluster key - urgent - due 2026-12-04
+==================================================
+
+About loop:
+Watch DW-1792672085911-4DP0 (escalated, still owed): drain-cycle contract and BHARAG/CST cluster key.
+
+How to close:
+Reply in its thread today with one of: done + proof link on the record / a new date / "no longer mine, please close".
+
+Close msg:
+
+
+==================================================
+JCGU - session log resubmission - urgent - due 2026-12-04
+==================================================
+
+About loop:
+Watch DW-1792000165157-JCGU (escalated, still owed): session log resubmission.
+
+How to close:
+Reply in its thread today with one of: done + proof link on the record / a new date / "no longer mine, please close".
+
+Close msg:
+
+
+==================================================
+UUC8 - 2KG0 subscription band - urgent - due 2026-12-04
+==================================================
+
+About loop:
+Watch DW-1791990783434-UUC8 (escalated, still owed): 2KG0 subscription band.
+
+How to close:
+Reply in its thread today with one of: done + proof link on the record / a new date / "no longer mine, please close".
+
+Close msg:
+
+
+==================================================
+DA18 - engine-alignment follow-up - urgent - due 2026-12-04
+==================================================
+
+About loop:
+Watch DW-1791917106963-DA18 (escalated, still owed): engine-alignment follow-up.
+
+How to close:
+Reply in its thread today with one of: done + proof link on the record / a new date / "no longer mine, please close".
+
+Close msg:
+
+
+==================================================
+IU86 - vFarm hardware session logs - urgent - due 2026-12-04
+==================================================
+
+About loop:
+Watch DW-1792105950667-IU86 (escalated, still owed): vFarm hardware session logs.
+
+How to close:
+Reply in its thread today with one of: done + proof link on the record / a new date / "no longer mine, please close".
+
+Close msg:
+
+
+==================================================
+AOBA - per-rack Stripe subscription SKU - urgent - due 2026-12-04
+==================================================
+
+About loop:
+Watch DW-1791989874914-AOBA (escalated, still owed): per-rack Stripe subscription SKU.
+
+How to close:
+Reply in its thread today with one of: done + proof link on the record / a new date / "no longer mine, please close".
+
+Close msg:
+
+
