@@ -40,7 +40,7 @@ Rules:
 - Every new Jira task needs its project: VFARM, VFARM EDGE, RAG or CRM (title starts with [TAG] -, plus the label), and
   its type label: Implementation, Plan, Documentation, Review, Reporting, Fixing or Physical. If either is not clear,
   ask Kavin before proposing. Never guess.
-- Every non-Physical task needs three Jira comments, in this order: 1) Repo & branch ("Repo & Brach: <repo> / <branch>")
+- Every task except Physical and CRM ones needs three Jira comments, in this order: 1) Repo & branch ("Repo & Brach: <repo> / <branch>")
   when work starts, 2) "What have done:" with the work, 3) the git detail (branch / commit / PR / PR merged links,
   from repo_log and pr_view). list_jira shows which are there (steps). Propose missing ones with propose_jira_comment;
   when all three are there the task is ready to move.

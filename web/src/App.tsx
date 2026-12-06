@@ -403,12 +403,15 @@ function projectOfText(text: string): string {
 // The three Jira comments every non-physical task needs, in order; all three = ready to move.
 const STEP_LABEL: [keyof NonNullable<JiraIssue["steps"]>, string][] = [["repo", "Repo & branch"], ["done", "What have done"], ["git", "Git detail"]];
 const isPhysical = (t: JiraIssue) => (t.types ?? []).includes("physical");
+// CRM work happens in HubSpot, not a repo: like Physical, it needs no repo / done / git comments (owner, 06.12.2026)
+const noComments = (t: JiraIssue) => isPhysical(t) || projectOf(t) === "CRM" || (t.labels ?? []).includes("crm");
 const stepsDone = (t: JiraIssue) => STEP_LABEL.filter(([k]) => t.steps?.[k]).length;
-const readyToMove = (t: JiraIssue) => t.category !== "done" && !isPhysical(t) && stepsDone(t) === 3;
+const readyToMove = (t: JiraIssue) => t.category !== "done" && !noComments(t) && stepsDone(t) === 3;
 
 function Steps({ t }: { t: JiraIssue }) {
   if (t.category === "done") return null;
-  if (isPhysical(t)) return <div className="steps-row"><span className="step na">Physical task: no comments needed</span></div>;
+  if (noComments(t)) return <div className="steps-row"><span className="step na">{isPhysical(t) ? "Physical" : "CRM"} task: no comments needed</span>
+    {!(t.types ?? []).length && <span className="step warn">no type label</span>}</div>;
   return (
     <div className="steps-row">
       {STEP_LABEL.map(([k, label], i) => (
