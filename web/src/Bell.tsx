@@ -49,7 +49,8 @@ export default function Bell({ st, act, toast }: { st: State; act: Act; toast: (
   const overdue = st.loops.filter((l) => l.state === "overdue"), today = st.loops.filter((l) => l.state === "today");
   const lateJira = st.jira.issues.filter((t) => t.category !== "done" && t.due && t.due < st.today);
   const pend = st.pending_actions ?? [];
-  const count = dueRem.length + overdue.length + today.length + lateJira.length + pend.length;
+  // every open reminder counts, upcoming ones too (owner's choice), plus what needs attention now
+  const count = dueRem.length + laterRem.length + overdue.length + today.length + lateJira.length + pend.length;
 
   useEffect(() => {  // pop up reminders and routine times as they arrive while the page is open
     const hits: string[] = [];
@@ -97,7 +98,7 @@ export default function Bell({ st, act, toast }: { st: State; act: Act; toast: (
             ))}
           </section>
           <section>
-            <h4>My reminders</h4>
+            <h4>My reminders <small>{laterRem.length} upcoming</small></h4>
             {laterRem.map((r) => (
               <div key={r.id} className="bell-row"><span>{r.text}</span><small>{r.at.replace("T", " ")}{r.repeat === "weekdays" ? " · weekdays" : ""}</small>
                 <button className="x" aria-label="Delete reminder" onClick={() => act("/reminders/delete", { id: r.id }, "Deleted")}>×</button></div>
