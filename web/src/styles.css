@@ -389,3 +389,11 @@ a.bell-row:hover { background: var(--panel2); }
 .bell-row .x { border: 0; background: none; color: var(--mut); cursor: pointer; font-size: 15px; }
 .bell-add { display: grid; grid-template-columns: 1fr auto; gap: 6px; margin-top: 6px; } .bell-add input:first-child { grid-column: 1 / -1; }
 .bell-add .chk { font-size: 12.5px; }
+
+.today-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.today-grid h3 { margin-bottom: 4px; }
+.tsub { margin-top: 12px; } .tsub h4 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 13px; font-weight: 600; }
+.tsub h4 small { margin-left: auto; color: var(--mut); font-weight: 400; }
+.plist li.t-late a span, .plist li.t-late .plain span { color: var(--red); }
+.plist .plain { display: flex; gap: 8px; min-width: 0; font-size: 13px; } .plist .plain span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 1100px) { .today-grid { grid-template-columns: 1fr; } }

@@ -3,9 +3,10 @@ import { DRAFT_KEYS, getState, post, upload, type DraftKey, type JiraIssue, type
 import { Icon } from "./icons";
 import Bot from "./Bot";
 import Bell from "./Bell";
+import Today from "./Today";
 
-type Route = "home" | DraftKey | "loops" | "tasks" | "p-vfarm" | "p-edge" | "p-rag" | "bot";
-const ROUTES: Route[] = ["home", ...DRAFT_KEYS, "loops", "tasks", "p-vfarm", "p-edge", "p-rag", "bot"];
+type Route = "home" | DraftKey | "loops" | "tasks" | "p-vfarm" | "p-edge" | "p-rag" | "bot" | "today";
+const ROUTES: Route[] = ["home", ...DRAFT_KEYS, "loops", "tasks", "p-vfarm", "p-edge", "p-rag", "bot", "today"];
 const PROJ_ROUTE: Record<string, string> = { "p-vfarm": "VFARM", "p-edge": "VFARM EDGE", "p-rag": "RAG" };
 const SHORT: Record<DraftKey, string> = { bha: "BHA", jira: "Jira", stacx: "Stacx" };
 const STATES: LoopState[] = ["overdue", "today", "urgent", "later", "closed"];
@@ -168,6 +169,7 @@ export default function App() {
           : route === "loops" ? <Loops st={st} counts={counts} act={act} copy={copy} confirm={confirm} />
           : route === "tasks" ? <Tasks st={st} act={act} />
           : route === "bot" ? <Bot />
+          : route === "today" ? <Today st={st} />
           : PROJ_ROUTE[route] ? <Project key={route} name={PROJ_ROUTE[route]} st={st} act={act} />
           : <Drafts k={route as DraftKey} st={st} act={act} copy={copy} confirm={confirm} />}
       </main>
@@ -235,7 +237,7 @@ function Home({ st, open, counts }: { st: State; open: Loop[]; counts: Record<Lo
             <span className="eyebrow">Today summary</span>
             <h2>Your work,<br />in one window.</h2>
             <p>{open.length} loops open, {counts.overdue} overdue and {counts.today} due today. {drafts} drafts ready to paste.</p>
-            <a className="btn round" href="/loops">Open loops</a>
+            <a className="btn round" href="/today">About today</a>
           </div>
           <div className="hero-art" aria-hidden="true">
             <div className="orb"><span className="logo big">wa</span></div>

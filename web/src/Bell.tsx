@@ -4,7 +4,7 @@ import type { State } from "./api";
 import { Icon } from "./icons";
 
 // Kavin's weekday routine (from his CLAUDE.md). Times are deadlines.
-const ROUTINE: [string, string, string][] = [
+export const ROUTINE: [string, string, string][] = [
   ["10:30", "Stacx", "Morning check-in"], ["11:00", "Stacx", "Jira branch update"], ["11:00", "Stacx", "Coordination update"],
   ["13:00", "Stacx", "Status update in Coordination"], ["13:00", "BHA", "Morning check-in"], ["18:00", "Stacx", "EOD update in Coordination"],
   ["19:00", "Stacx", "Evening check-in"], ["20:00", "BHA", "Evening check-in"], ["21:00", "BHA", "Otter ready (worklog)"],

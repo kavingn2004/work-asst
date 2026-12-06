@@ -100,7 +100,7 @@ export default function Bot() {
   const [rows, setRows] = useState<ChatRow[]>([]);
   const [chat, setChat] = useState<Chat | null>(null);
   const [cid, setCid] = useState<string | null>(() => new URLSearchParams(location.search).get("c"));
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => new URLSearchParams(location.search).get("ask") ?? "");  // from "Ask WA Bot for a plan"
   const [err, setErr] = useState("");
   const [picked, setPicked] = useState<File[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);

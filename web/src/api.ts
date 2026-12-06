@@ -91,6 +91,7 @@ export interface State {
   projects: Record<string, ProjectSummary>;
   reminders: Reminder[];
   pending_actions: { id: string; sid: string; type: string }[];
+  today_changes: { at: string; kind: string; id: string; op: string }[];
   repos: Record<string, { repo: string; ok: boolean; reason: string; at: string;
     open: RepoPR[]; merged: RepoPR[] }>;
 }

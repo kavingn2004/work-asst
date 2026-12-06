@@ -34,7 +34,7 @@ CDP = os.environ.get("WA_CDP", "http://127.0.0.1:9222")
 # Open buttons may only send Chrome to these sites (the loop record, its Slack thread, the dashboard).
 OPEN_HOSTS = ("slack.com", "airtable.com", "dashboard.bhanetwork.org", "atlassian.net")
 # Addresses of the React page (it routes them itself); "/" with ?f=… is still the old HTML page.
-PAGES = {"/home", "/bha", "/jira", "/stacx", "/loops", "/tasks", "/vfarm", "/vfarm-edge", "/rag", "/bot"}
+PAGES = {"/home", "/bha", "/jira", "/stacx", "/loops", "/tasks", "/vfarm", "/vfarm-edge", "/rag", "/bot", "/today"}
 WEB = Path(os.environ.get("WA_WEB", Path(__file__).resolve().parent.parent / "web" / "dist"))  # built React page
 
 CSS = """
@@ -310,6 +310,11 @@ def api_state():
     out["projects"] = projects.load()
     out["repos"] = repos.load()
     out["reminders"] = reminders.all_()
+    # today's changes from the history table, for the Today page ("what I've done today")
+    with db.reader() as con:
+        rows = con.execute("SELECT at, kind, id, op FROM history WHERE substr(at, 1, 10) = ? AND kind IN ('draft', 'item', 'project') "
+                           "ORDER BY n", (today.isoformat(),)).fetchall() if con else []
+    out["today_changes"] = [{"at": a, "kind": k, "id": i, "op": o} for a, k, i, o in rows]
     out["pending_actions"] = [{"id": a["id"], "sid": a["sid"], "type": a["type"]}
                               for a in db.get_all("action").values() if a["status"] == "pending"]
     return out
