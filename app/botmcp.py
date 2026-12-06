@@ -10,7 +10,7 @@ import sys
 import uuid
 from datetime import date, datetime
 
-from app import db, drafts, jira, loops, projects, repos, sources
+from app import db, drafts, jira, loops, projects, reminders, repos, sources
 
 SID = os.environ.get("WA_BOT_SID", "")
 LOOP_FILTERS = ("all", "ready", "overdue", "today", "urgent", "later", "closed")
@@ -151,6 +151,19 @@ def t_propose_move_jira(key, to, why=""):
     return _propose("move_jira", {"key": key, "from": cur, "to": hit["to"] or hit["name"]}, why)
 
 
+def t_list_reminders(include_done=False):
+    return [r for r in reminders.all_() if include_done or not r["done"]]
+
+
+def t_propose_add_reminder(text, at, repeat="none", why=""):
+    """at: YYYY-MM-DDTHH:MM in Kavin's local time (IST). repeat: none or weekdays."""
+    at = (at or "").strip().replace(" ", "T")[:16]
+    datetime.strptime(at, "%Y-%m-%dT%H:%M")
+    if repeat not in ("none", "weekdays") or not (text or "").strip():
+        raise ValueError("text needed; repeat: none or weekdays")
+    return _propose("add_reminder", {"text": text.strip()[:300], "at": at, "repeat": repeat}, why)
+
+
 def t_propose_mark_done(id, why=""):
     return _propose("mark_done", {"id": _find_item(loops.load(), id)}, why)
 
@@ -200,6 +213,9 @@ TOOLS = {
     "jira_transitions": (sources.jira_transitions, "The statuses a Jira task can move to right now.", {"key": S}, ["key"]),
     "propose_move_jira": (t_propose_move_jira, "Queue moving a Jira task to another status (e.g. In Progress, Review, Done). Sent to Jira only when the owner presses Apply.",
                           {"key": S, "to": S, "why": S}, ["key", "to"]),
+    "list_reminders": (t_list_reminders, "Kavin's own reminders (shown under the bell): text, at, repeat.", {"include_done": {"type": "boolean"}}),
+    "propose_add_reminder": (t_propose_add_reminder, "Queue a reminder for the bell. at: YYYY-MM-DDTHH:MM local time (call `today` first for relative times like 'tomorrow 10am'). repeat: none or weekdays.",
+                             {"text": S, "at": S, "repeat": S, "why": S}, ["text", "at"]),
     "propose_mark_done": (t_propose_mark_done, "Queue marking a loop or watch Done in work asst (not on the dashboard).", {"id": S, "why": S}, ["id"]),
     "propose_update_project": (t_propose_update_project, "Queue new summary text for a project. fields: any of about, done, working, todo, blockers.",
                                {"name": S, "fields": O, "why": S}, ["name", "fields"]),

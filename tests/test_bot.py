@@ -115,3 +115,14 @@ def test_apply_replaces_older_versions_only():
     bot.apply_action(d2, "apply")
     st = {k: v["status"] for k, v in db.get_all("action").items()}
     assert st[v1] == "superseded" and st[d1] == "superseded" and st[other] == "pending"
+
+
+def test_bot_reminder_proposal_applies():
+    from app import reminders
+    botmcp.SID = "s4"
+    aid = botmcp.t_propose_add_reminder("Call Sanshiba about the quote", "2026-12-07 10:00", "none")["proposed"]
+    assert reminders.all_() == []                                   # proposed only
+    bot.apply_action(aid, "apply")
+    assert [(r["text"], r["at"]) for r in reminders.all_()] == [("Call Sanshiba about the quote", "2026-12-07T10:00")]
+    with pytest.raises(ValueError):
+        botmcp.t_propose_add_reminder("x", "tomorrow")

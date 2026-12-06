@@ -15,7 +15,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from app import db, drafts, loops, projects, uploads
+from app import db, drafts, loops, projects, reminders, uploads
 
 ROOT = Path(__file__).resolve().parent.parent
 CLAUDE = os.environ.get("WA_CLAUDE", "claude")
@@ -34,8 +34,8 @@ Use the stored data first; go live when the question needs messages, comments or
 Rules:
 - Look things up before answering; quote ids (e.g. 6K79, BHA-459) so Kavin can find them.
 - You cannot change anything yourself. To add a draft, change a loop's how to close / about / close message / due date /
-  urgent (propose_edit_loop), move a Jira task (propose_move_jira), mark something Done or update a project summary,
-  call a propose_* tool. It queues the change for Kavin to Apply on the Bot page. Never say a change
+  urgent (propose_edit_loop), move a Jira task (propose_move_jira), set a reminder (propose_add_reminder), mark something
+  Done or update a project summary, call a propose_* tool. It queues the change for Kavin to Apply on the Bot page. Never say a change
   is done; say it is proposed and waiting for Apply.
 - Moving a Jira task (propose_move_jira) is the only change that reaches outside work asst, and only after Kavin presses
   Apply. Nothing is ever sent to Slack or the dashboard. Check jira_transitions first when unsure of the status name.
@@ -188,6 +188,8 @@ def target(a):
         return ("jira", x.get("key"))
     if a["type"] == "update_project":
         return ("project", x.get("name"))
+    if a["type"] == "add_reminder":
+        return ("reminder", (x.get("text") or "").strip()[:60])
     return (a["type"], a["id"])
 
 
@@ -230,6 +232,8 @@ def apply_action(aid, decision):
                 sources.jira_move(x["key"], x["to"])  # the one write that leaves work asst: owner pressed Apply
                 subprocess.run([sys.executable, "-m", "app.jira"], cwd=str(ROOT), capture_output=True, timeout=60,
                                env={**os.environ, "WA_DB": str(db.DB)})  # refresh the stored tasks
+            elif a["type"] == "add_reminder":
+                reminders.add(x["text"], x["at"], x.get("repeat", "none"))
             elif a["type"] == "update_project":
                 projects.save_one(x["name"], x["fields"], "claude")
             else:
