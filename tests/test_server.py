@@ -1,4 +1,4 @@
-"""Server smoke tests on port 0 with tmp draft files and a tmp copy of data/loops.json. No real files touched."""
+"""Server smoke tests on port 0 with tmp draft files and a tmp database built from the fixture. No real files touched."""
 import importlib
 import json
 import re
@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from app import drafts, loops
+from app import drafts, jira, loops, projects
 
 ROOT = Path(__file__).resolve().parent.parent
 DRAFT = "==========\nMORNING\n==========\n\nhello\n\n==========\nEVENING\n==========\n\nbye\n"
@@ -20,20 +20,22 @@ LINK = "https://dashboard.bhanetwork.org/loops/x"
 
 @pytest.fixture
 def srv(tmp_path, monkeypatch):
-    for env, name in (("WA_BHA_DRAFT", "bha.txt"), ("WA_JIRA_DRAFT", "jira.txt"), ("WA_STACX_DRAFT", "stacx.txt")):
-        (tmp_path / name).write_text(DRAFT)
-        monkeypatch.setenv(env, str(tmp_path / name))
-    shutil.copy(ROOT / "data" / "loops.json", tmp_path / "loops.json")
-    d = loops.load(tmp_path / "loops.json")
+    for tab in ("bha", "jira", "stacx"):  # drafts live in this test's database
+        drafts.DbFile(tab).write_text(DRAFT)
+    # built from the followups fixture, not data/loops.json: real pulls change that file
+    d = {"meta": {"version": 1, "last_pull": None},
+         "items": {i["id"]: i for i in loops.migrate_followups((ROOT / "tests" / "fixtures" / "followups.txt").read_text())}}
     d["items"]["LOOP-1700000000001-SYN1"] = dict(loops._blank("LOOP-1700000000001-SYN1", "loop", "dashboard", "x"),
                                                  title="Linked loop", link=LINK)
     d["items"]["LOOP-1700000000002-SYN2"] = dict(loops._blank("LOOP-1700000000002-SYN2", "loop", "dashboard", "x"),
                                                  title="Closed loop", closed=True)
-    loops.save(d, tmp_path / "loops.json")
-    monkeypatch.setenv("WA_LOOPS", str(tmp_path / "loops.json"))
-    monkeypatch.setenv("WA_TIMES", str(tmp_path / "times.json"))
+    loops.save(d)  # into this test's own database (tests/conftest.py)
+    monkeypatch.setenv("WA_WEB", str(tmp_path / "noweb"))  # old HTML pages at "/" unless a test builds one
+    monkeypatch.setenv("WA_ENV", str(tmp_path / ".env"))   # no real Jira token
     importlib.reload(drafts)
     importlib.reload(loops)
+    importlib.reload(jira)
+    importlib.reload(projects)
     from app import server
     importlib.reload(server)
     httpd = server.make_server(0)
@@ -41,10 +43,12 @@ def srv(tmp_path, monkeypatch):
     yield f"http://127.0.0.1:{httpd.server_address[1]}", tmp_path
     httpd.shutdown()
     httpd.server_close()
-    for env in ("WA_BHA_DRAFT", "WA_JIRA_DRAFT", "WA_STACX_DRAFT", "WA_LOOPS", "WA_TIMES"):
+    for env in ("WA_WEB", "WA_ENV"):
         monkeypatch.delenv(env)
     importlib.reload(drafts)
     importlib.reload(loops)
+    importlib.reload(jira)
+    importlib.reload(projects)
 
 
 def get(url):
@@ -62,7 +66,7 @@ def post(url, **form):
 
 
 def items(tmp):
-    return json.loads((tmp / "loops.json").read_text())["items"]
+    return loops.load()["items"]
 
 
 @pytest.mark.parametrize("tab,title", [("bha", "BHA drafts"), ("jira", "Jira drafts"), ("stacx", "Stacx drafts"), ("loops", "Loops")])
@@ -84,7 +88,7 @@ def test_api_loops_json_is_file_bytes(srv):
     base, tmp = srv
     status, headers, body = get(base + "/api/loops.json")
     assert status == 200 and headers["Content-Type"].startswith("application/json")
-    assert body == (tmp / "loops.json").read_bytes()
+    assert json.loads(body) == loops.load()
 
 
 def test_loops_edit_changes_owner_fields_refuses_title(srv):
@@ -125,7 +129,7 @@ def test_loops_add_creates_manual(srv):
 
 def test_drafts_edit_clear_undo_over_http(srv):
     base, tmp = srv
-    f = tmp / "bha.txt"
+    f = drafts.DbFile("bha")
     assert post(base + "/edit", f="bha", i="0", body="changed")[0] == 200
     assert "changed" in f.read_text() and "bye" in f.read_text()
     post(base + "/clear", f="bha", i="1")
@@ -134,7 +138,7 @@ def test_drafts_edit_clear_undo_over_http(srv):
     assert "EVENING" in f.read_text()
     assert post(base + "/clear", f="bha", i="9")[0] == 400
     assert post(base + "/clear", f="loops", i="0")[0] == 400
-    assert (tmp / "jira.txt").read_text() == DRAFT
+    assert drafts.DbFile("jira").read_text() == DRAFT
 
 
 @pytest.mark.parametrize("tab", ["loops", "bha"])
@@ -163,3 +167,109 @@ def test_loops_chips_filter_and_last_pull(srv):
     assert "Not pulled yet" in body and "Closed loop" not in body and "data-search=" in body
     closed = get(base + "/?f=loops&s=closed")[2].decode()
     assert "Closed loop" in closed and "Linked loop" not in closed
+
+
+def test_api_state_and_react_post(srv):
+    base, tmp = srv
+    st = json.loads(get(base + "/api/state")[2])
+    assert [s["title"] for s in st["drafts"]["bha"]["sections"]] == ["MORNING", "EVENING"]
+    loop = next(l for l in st["loops"] if l["id"] == "LOOP-1700000000001-SYN1")
+    assert loop["short_id"] == "SYN1" and loop["state"] == "later"
+    req = urllib.request.Request(base + "/loops/done", data=b"id=LOOP-1700000000001-SYN1", headers={"X-WA": "1"})
+    with urllib.request.urlopen(req) as r:
+        assert r.status == 204
+    assert items(tmp)["LOOP-1700000000001-SYN1"]["closed"] is True
+
+
+def test_react_index_and_assets(srv, monkeypatch):
+    base, tmp = srv
+    from app import server
+    (tmp / "noweb" / "assets").mkdir(parents=True)
+    (tmp / "noweb" / "index.html").write_text("<div id=root></div>")
+    (tmp / "noweb" / "assets" / "a.js").write_text("x")
+    assert get(base + "/")[2] == b"<div id=root></div>"
+    assert "MORNING" in get(base + "/?f=bha")[2].decode()
+    assert get(base + "/assets/a.js")[2] == b"x"
+    for page in ("/bha", "/loops", "/vfarm-edge", "/tasks"):
+        assert get(base + page)[2] == b"<div id=root></div>"
+    assert get(base + "/loops?s=all")[2] == b"<div id=root></div>"
+    with pytest.raises(urllib.error.HTTPError):
+        get(base + "/assets/../index.html")
+
+
+def test_pull_button_keeps_a_copy(srv, monkeypatch):
+    base, tmp = srv
+    import sys
+    from app import server
+    monkeypatch.setattr(server, "PULL_CMD", [sys.executable, "-c", "print('ok')"])
+    req = urllib.request.Request(base + "/pull", data=b"", headers={"X-WA": "1"})
+    with urllib.request.urlopen(req) as r:
+        assert r.status == 204
+    assert json.loads((tmp / "loops.before-pull.json").read_text()) == loops.load()
+    monkeypatch.setattr(server, "PULL_CMD", [sys.executable, "-c", "import sys; print('not logged in'); sys.exit(1)"])
+    with pytest.raises(urllib.error.HTTPError) as e:
+        urllib.request.urlopen(urllib.request.Request(base + "/pull", data=b"", headers={"X-WA": "1"}))
+    assert e.value.code == 502 and b"not logged in" in e.value.read()
+
+
+def test_open_in_chrome_refuses_other_sites_and_reports_no_chrome(srv, monkeypatch):
+    base, _ = srv
+    from app import server
+    monkeypatch.setattr(server, "CDP", "http://127.0.0.1:9")  # nothing listens there
+    def post_open(url):
+        req = urllib.request.Request(base + "/open", data=urllib.parse.urlencode({"url": url}).encode(), headers={"X-WA": "1"})
+        try:
+            return urllib.request.urlopen(req).status
+        except urllib.error.HTTPError as e:
+            return e.code
+    assert post_open("https://evil.example.com/x") == 400
+    assert post_open("http://bayshorizonnetwork.slack.com/x") == 400
+    assert post_open("https://bayshorizonnetwork.slack.com/archives/C1/p1") == 503
+
+
+def test_slack_web_url():
+    from app import server
+    assert server.slack_web_url("https://bayshorizonnetwork.slack.com/archives/C0BN30RU3UK/p1796137547057289") == \
+        "https://bayshorizonnetwork.slack.com/messages/C0BN30RU3UK/convo/C0BN30RU3UK-1796137547.057289"
+    assert server.slack_web_url("https://dashboard.bhanetwork.org/open-loops/x") == "https://dashboard.bhanetwork.org/open-loops/x"
+
+
+def test_state_carries_jira_tasks(srv):
+    base, tmp = srv
+    from app import db
+    db.put_all("jira", {"BHA-1": {"key": "BHA-1"}})
+    db.put_meta("jira_last_pull", {"at": "x", "ok": True})
+    st = json.loads(get(base + "/api/state")[2])
+    assert st["jira"]["issues"] == [{"key": "BHA-1"}] and st["jira"]["last_pull"]["ok"] is True
+
+
+def test_jira_login_needs_page_header_and_never_returns_token(srv, monkeypatch):
+    base, tmp = srv
+    import sys
+    from app import server
+    monkeypatch.setattr(server, "PULL_CMD", [sys.executable, "-c", "pass"])
+    data = urllib.parse.urlencode({"site": "https://stacx24team.atlassian.net", "email": "me@example.com", "token": "sekret"}).encode()
+    with pytest.raises(urllib.error.HTTPError) as e:
+        urllib.request.urlopen(urllib.request.Request(base + "/jira/login", data=data))  # no X-WA: another site's form
+    assert e.value.code == 403 and not (tmp / ".env").exists()
+    with urllib.request.urlopen(urllib.request.Request(base + "/jira/login", data=data, headers={"X-WA": "1"})) as r:
+        assert r.status == 204
+    assert "JIRA_TOKEN=sekret" in (tmp / ".env").read_text()
+    st = get(base + "/api/state")[2].decode()
+    assert "sekret" not in st and json.loads(st)["jira"]["login"]["token_set"] is True
+
+
+def test_project_summary_edit(srv):
+    base, tmp = srv
+    def post_edit(**form):
+        req = urllib.request.Request(base + "/projects/edit", data=urllib.parse.urlencode(form).encode(), headers={"X-WA": "1"})
+        try:
+            return urllib.request.urlopen(req).status
+        except urllib.error.HTTPError as e:
+            return e.code
+    assert post_edit(project="VFARM", about="Vertical farm", blockers="none") == 204
+    st = json.loads(get(base + "/api/state")[2])
+    assert st["projects"]["VFARM"]["about"] == "Vertical farm" and st["projects"]["VFARM"]["updated_by"] == "owner"
+    assert st["projects"]["RAG"]["about"] == ""
+    assert post_edit(project="NOPE", about="x") == 400
+    assert post_edit(project="VFARM", secret="x") == 400

@@ -1,0 +1,78 @@
+"""Bot: tool server, runner and Apply, with a fake Claude CLI. No real Claude, no network."""
+import io
+import json
+
+import pytest
+
+from app import bot, botmcp, db, drafts, loops
+
+
+class FakeClaude:
+    """Stands in for `claude -p`: reads the chat id from the MCP config like the real tool server, proposes a draft,
+    prints stream-json."""
+    calls = []
+
+    def __init__(self, cmd, **kw):
+        FakeClaude.calls.append(cmd)
+        cfg = json.load(open(cmd[cmd.index("--mcp-config") + 1]))
+        botmcp.SID = cfg["mcpServers"]["wa"]["env"]["WA_BOT_SID"]
+        botmcp.t_propose_add_draft("bha", "Test draft", "hello", "asked")
+        events = [{"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "mcp__wa__propose_add_draft",
+                                                                  "input": {"tab": "bha"}}]}},
+                  {"type": "result", "result": "Proposed a draft, press Apply.", "is_error": False}]
+        self.stdin = io.StringIO()
+        self.stdout = io.StringIO("".join(json.dumps(e) + "\n" for e in events))
+        self.stderr = io.StringIO()
+        self.returncode = 0
+
+    def wait(self):
+        return 0
+
+    def kill(self):
+        pass
+
+
+def test_tools_list_and_read():
+    names = [t["name"] for t in botmcp.tool_list()]
+    assert "search" in names and "propose_add_draft" in names and not any(n.startswith(("bash", "write", "edit")) for n in names)
+    r = botmcp.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "list_loops", "arguments": {"filter": "nope"}}})
+    assert r["result"]["isError"] is True  # bad input goes back to the model as an error, the server keeps running
+
+
+def test_send_runs_cli_with_only_our_tools_and_apply():
+    cid = bot.send(None, "make a draft", popen=FakeClaude, wait=True)
+    cmd = FakeClaude.calls[-1]
+    assert cmd[cmd.index("--tools") + 1] == "" and "--strict-mcp-config" in cmd and "--session-id" in cmd
+    m = bot.get_chat(cid)["messages"][-1]
+    assert m["role"] == "bot" and "Apply" in m["text"] and m["steps"] == ["propose_add_draft(tab=bha)"]
+    (aid,) = m["actions"]
+    assert drafts.DbFile("bha").read_text() == ""            # proposed only: nothing written yet
+    bot.apply_action(aid, "apply")
+    assert "Test draft" in drafts.DbFile("bha").read_text()  # applied
+    with pytest.raises(ValueError):
+        bot.apply_action(aid, "apply")                         # used once
+    bot.send(cid, "again", popen=FakeClaude, wait=True)
+    assert "--resume" in FakeClaude.calls[-1]                  # same Claude session continues
+
+
+def test_discard_and_set_close_msg(monkeypatch):
+    loops.save({"meta": {"version": 1}, "items": {"LOOP-1700000000001-ABCD": dict(loops._blank("LOOP-1700000000001-ABCD", "loop", "dashboard", "x"))}})
+    botmcp.SID = "s1"
+    a1 = botmcp.t_propose_set_close_msg("ABCD", "closing it")["proposed"]
+    a2 = botmcp.t_propose_mark_done("ABCD")["proposed"]
+    bot.apply_action(a1, "apply")
+    bot.apply_action(a2, "discard")
+    it = loops.load()["items"]["LOOP-1700000000001-ABCD"]
+    assert it["close_msg"] == "closing it" and it["closed"] is False
+
+
+def test_edit_loop_how_to_close():
+    loops.save({"meta": {"version": 1}, "items": {"LOOP-1700000000001-FWSU": dict(loops._blank("LOOP-1700000000001-FWSU", "loop", "dashboard", "x"))}})
+    botmcp.SID = "s2"
+    aid = botmcp.t_propose_edit_loop("FWSU", {"how_to_close": "1. flash\n2. test", "due": "2026-12-07"})["proposed"]
+    assert loops.load()["items"]["LOOP-1700000000001-FWSU"]["how_to_close"] == ""   # proposed only
+    bot.apply_action(aid, "apply")
+    it = loops.load()["items"]["LOOP-1700000000001-FWSU"]
+    assert it["how_to_close"] == "1. flash\n2. test" and it["due"] == "2026-12-07"
+    with pytest.raises(ValueError):
+        botmcp.t_propose_edit_loop("FWSU", {"title": "x"})                          # not an owner field

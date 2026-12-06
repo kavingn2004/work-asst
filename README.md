@@ -9,7 +9,37 @@ A local page on http://127.0.0.1:8765 with four tabs:
 
 Nothing is sent to Slack, Jira or the dashboard from here. Local git only: no remote.
 
+## Data
+
+Everything except the drafts lives in one SQLite file, `data/work.db` (moved from data/*.json on 2026-12-05):
+
+- `docs`: one JSON document per row, by kind: `item` (loops and watches), `jira`, `repo`, `project`
+- `meta`: `loops_meta` (last dashboard pull), `jira_last_pull`, `draft_times`
+- `history`: every real insert / update / delete (pull stamps alone are not logged)
+- `search`: FTS5 full-text index for the chat bot, `db.search("solenoid")`
+
+Writers use `db.tx()` (one write transaction; others wait). Drafts are in the database too (kind `draft`, one row per
+tab); write them with `python3 -m app.drafts add bha "Title" < body` (also list / show / set / clear / export / import).
+The old ~/projects/bha/draft.txt, jira_draft.txt and ~/projects/stacx/draft.txt were imported on 2026-12-05 and moved to
+the Trash.
+`/api/loops.json` still serves the old loops.json shape, built from the database.
+The old JSON files in data/ are kept as a one-time backup and are no longer read; `python3 -m app.db` imports them
+into an empty database.
+
 ## Run
+
+Every hour (`work-asst-pull.timer`, OnCalendar=hourly) runs `app.pull` (dashboard loops and watches) and then
+`app.slack` (close replies of Done loops from their Slack threads, read in a background tab of the debug Chrome).
+`app.slack` only reads loops closed in the last 14 days, each once (`slack_checked`), up to 15 a run, and fills
+Close msg only when it is empty. By hand: `.venv/bin/python -m app.slack`.
+
+The page is React (web/, Vite + TypeScript). Build it once after any change in web/src;
+app/server.py then serves web/dist at "/" (the old HTML pages stay at /?f=bha etc.).
+
+```
+cd web && npm install && npm run build    # first time; later just npm run build
+cd web && npm run dev                     # live-reload on :5173, talks to the server on :8799
+```
 
 ```
 python3 -m app.server                      # http://127.0.0.1:8765
@@ -94,7 +124,12 @@ Known v1 duplicate: a follow-up card that named both a `LOOP-` and a `DW-` id be
 whose last 4 characters match the card's code). When the pull brings the other id, it shows up as a second card,
 so expect a few duplicates.
 
-## Install and switch (for the owner to run; the builder ran none of this)
+## Install and switch
+
+Done on 2026-12-05: `bha-drafts` is stopped and disabled, `work-asst` and `work-asst-pull.timer` are enabled,
+and `~/.config/autostart/work-asst-chrome.desktop` runs `scripts/start-chrome.sh` at login: the debug-port Chrome
+(profile `~/.config/chrome-work-asst`) with the dashboard open loops, BHA Slack and work asst tabs. The steps below are kept for a reinstall or rollback.
+
 
 `work-asst` replaces `bha-drafts` on the same port, so stop the old one first.
 

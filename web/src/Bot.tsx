@@ -1,0 +1,173 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { post } from "./api";
+import { Icon } from "./icons";
+
+interface Msg { role: "user" | "bot"; text: string; at: string; steps?: string[]; actions?: string[]; error?: boolean }
+interface Action { id: string; type: string; args: Record<string, any>; why: string; status: "pending" | "applied" | "discarded" }
+interface Chat { id: string; title: string; updated: string; messages: Msg[]; actions: Record<string, Action>; running: boolean; live_steps: string[]; started: number | null }
+interface ChatRow { id: string; title: string; updated: string }
+
+const LABEL: Record<string, string> = {
+  add_draft: "Add draft", edit_loop: "Edit loop", set_close_msg: "Set close msg", set_due: "Set due date", mark_done: "Mark Done", update_project: "Update project summary",
+};
+const IDEAS = ["What's overdue today and what do I need to close it?", "Write my BHA evening check-in for today",
+  "What is blocking VFARM EDGE?", "Draft a close msg for 6K79"];
+
+async function sendMsg(id: string | null, text: string): Promise<string> {
+  const r = await fetch("/bot/send", { method: "POST", headers: { "X-WA": "1", "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ id: id ?? "", text }) });
+  if (!r.ok) throw new Error((await r.text()).slice(0, 200));
+  return (await r.json()).id;
+}
+
+// Bold, inline code and bullet lines: enough for the bot's answers, no library.
+function Rich({ text }: { text: string }) {
+  const inline = (s: string): ReactNode[] => s.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((p, i) =>
+    p.startsWith("**") ? <b key={i}>{p.slice(2, -2)}</b> : p.startsWith("`") ? <code key={i}>{p.slice(1, -1)}</code> : p);
+  const out: ReactNode[] = [];
+  let list: ReactNode[] = [];
+  const flush = () => { if (list.length) { out.push(<ul key={out.length}>{list}</ul>); list = []; } };
+  text.split("\n").forEach((line, i) => {
+    const m = /^\s*[-*•]\s+(.*)/.exec(line);
+    if (m) { list.push(<li key={i}>{inline(m[1])}</li>); return; }
+    flush();
+    const h = /^#{1,4}\s+(.*)/.exec(line);
+    out.push(h ? <h4 key={i}>{inline(h[1])}</h4> : line.trim() ? <p key={i}>{inline(line)}</p> : null);
+  });
+  flush();
+  return <div className="rich">{out}</div>;
+}
+
+const WAIT = ["Reading your question", "Looking through loops and watches", "Checking Jira tasks", "Reading project notes", "Writing the answer"];
+const nice = (s: string) => s.replace(/\(.*$/, "").replace(/_/g, " ").replace(/^propose /, "proposing: ");
+
+// "WA Bot is thinking…" with a log line that rotates through what it is doing (its real tool calls once there are any).
+function Thinking({ steps, started }: { steps: string[]; started: number | null }) {
+  const [tick, setTick] = useState(0);
+  const [t0] = useState(() => (started ? started * 1000 : Date.now()));  // from when the bot started, not page load
+  useEffect(() => { const t = setInterval(() => setTick((n) => n + 1), 1400); return () => clearInterval(t); }, []);
+  const log = steps.length ? steps : WAIT;
+  const line = steps.length ? log[log.length - 1 - (tick % Math.min(log.length, 3))] : log[tick % log.length];
+  return (
+    <div className="msg bot thinking" role="status" aria-live="polite">
+      <div className="think-h"><span className="dots"><i /><i /><i /></span><b>WA Bot is thinking</b>
+        <small>{Math.round((Date.now() - t0) / 1000)}s</small></div>
+      <div className="ticker" key={tick}><Icon name="loops" size={12} /> {steps.length ? nice(line) : line}…</div>
+      {steps.length > 0 && <small className="think-n">{steps.length} step{steps.length > 1 ? "s" : ""} so far</small>}
+    </div>
+  );
+}
+
+function ActionCard({ a, done }: { a: Action; done: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [fail, setFail] = useState("");
+  const decide = async (d: string) => {
+    setBusy(true);
+    setFail("");
+    try { await post("/bot/action", { id: a.id, decision: d }); } catch (e) { setFail(String(e)); }
+    setBusy(false);
+    done();
+  };
+  const x = a.args;
+  const preview = a.type === "add_draft" ? `${x.tab.toUpperCase()} tab · ${x.title}\n\n${x.body}`
+    : a.type === "set_close_msg" ? `${x.id}\n\n${x.text}` : a.type === "set_due" ? `${x.id} → ${x.due ?? "no due date"}`
+    : a.type === "mark_done" ? x.id
+    : a.type === "edit_loop" ? `${x.id}\n\n${Object.entries(x.fields).map(([k, v]) => `${({ how_to_close: "How to close", about: "About", close_msg: "Close msg", due: "Due", urgent: "Urgent" } as Record<string, string>)[k] ?? k}: ${v}`).join("\n\n")}` : `${x.name}\n\n${Object.entries(x.fields).map(([k, v]) => `${k}: ${v}`).join("\n\n")}`;
+  return (
+    <div className={`act ${a.status}`}>
+      <div className="act-h"><Icon name="edit" size={14} /><b>{LABEL[a.type] ?? a.type}</b>
+        <span className={`act-s ${a.status}`}>{a.status === "pending" ? "waiting for you" : a.status}</span></div>
+      {a.why && <small className="act-why">{a.why}</small>}
+      <pre>{preview}</pre>
+      {fail && <small className="act-fail">{fail}</small>}
+      {a.status === "pending" && (
+        <div className="row">
+          <button className="btn primary sm" disabled={busy} onClick={() => decide("apply")}>Apply</button>
+          <button className="btn sm" disabled={busy} onClick={() => decide("discard")}>Discard</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function Bot() {
+  const [rows, setRows] = useState<ChatRow[]>([]);
+  const [chat, setChat] = useState<Chat | null>(null);
+  const [cid, setCid] = useState<string | null>(() => new URLSearchParams(location.search).get("c"));
+  const [text, setText] = useState("");
+  const [err, setErr] = useState("");
+  const end = useRef<HTMLDivElement>(null);
+
+  const loadRows = () => fetch("/api/bot").then((r) => r.json()).then(setRows).catch(() => {});
+  const loadChat = (id: string) => fetch(`/api/bot/${id}`).then((r) => (r.ok ? r.json() : null)).then((c) => setChat(c)).catch(() => {});
+  useEffect(() => { loadRows(); }, []);
+  useEffect(() => { if (cid) loadChat(cid); else setChat(null); history.replaceState(null, "", cid ? `/bot?c=${cid}` : "/bot"); }, [cid]);
+  useEffect(() => {  // while the bot works, follow its steps
+    if (!chat?.running) return;
+    const t = setInterval(() => { loadChat(chat.id); loadRows(); }, 1500);
+    return () => clearInterval(t);
+  }, [chat?.running, chat?.id]);
+  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [chat?.messages.length, chat?.live_steps.length]);
+
+  const send = async (t = text) => {
+    if (!t.trim() || chat?.running) return;
+    setErr("");
+    try {
+      const id = await sendMsg(cid, t);
+      setText("");
+      setCid(id);
+      await loadChat(id);
+      loadRows();
+    } catch (e) { setErr(String(e)); }
+  };
+  const remove = async (id: string) => {
+    await post("/bot/delete", { id });
+    if (id === cid) setCid(null);
+    loadRows();
+  };
+
+  return (
+    <div className="page bot">
+      <div className="head"><div><span className="eyebrow">Claude CLI · your login</span><h1>WA Bot</h1>
+        <p className="sub">Ask about your loops, watches, Jira tasks, projects and drafts. Changes are only proposed: you press Apply.</p></div>
+        <button className="btn" onClick={() => setCid(null)}><Icon name="plus" size={14} /> New chat</button></div>
+      <div className="bot-grid">
+        <aside className="panel chats">
+          <h3>Chats</h3>
+          {!rows.length && <p className="none">No chats yet.</p>}
+          {rows.map((r) => (
+            <div key={r.id} className={`chatrow${r.id === cid ? " on" : ""}`}>
+              <button className="linklike" onClick={() => setCid(r.id)}>{r.title}</button>
+              <button className="x" title="Delete chat" aria-label="Delete chat" onClick={() => remove(r.id)}>×</button>
+            </div>
+          ))}
+        </aside>
+        <section className="panel convo">
+          <div className="msgs">
+            {!chat && (
+              <div className="ideas"><b>Try:</b>{IDEAS.map((i) => <button key={i} className="chip" onClick={() => send(i)}>{i}</button>)}</div>
+            )}
+            {chat?.messages.map((m, i) => (
+              <div key={i} className={`msg ${m.role}${m.error ? " err" : ""}`}>
+                {m.role === "bot" && m.steps && m.steps.length > 0 && (
+                  <details className="steps"><summary>Looked up {m.steps.length} thing{m.steps.length > 1 ? "s" : ""}</summary>
+                    <ol>{m.steps.map((s, j) => <li key={j}><code>{s}</code></li>)}</ol></details>
+                )}
+                {m.role === "bot" ? <Rich text={m.text} /> : <p>{m.text}</p>}
+                {(m.actions ?? []).map((aid) => chat.actions[aid] && <ActionCard key={aid} a={chat.actions[aid]} done={() => loadChat(chat.id)} />)}
+              </div>
+            ))}
+            {chat?.running && <Thinking steps={chat.live_steps} started={chat.started} />}
+            <div ref={end} />
+          </div>
+          {err && <div className="banner">{err}</div>}
+          <form className="composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
+            <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} placeholder="Ask WA Bot…  (Enter to send, Shift+Enter for a new line)"
+              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} disabled={chat?.running} />
+            <button className="btn primary" disabled={!text.trim() || chat?.running}>Send</button>
+          </form>
+        </section>
+      </div>
+    </div>
+  );
+}

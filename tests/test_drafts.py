@@ -96,13 +96,30 @@ def test_undo_redo_exact_text(tmp_path):
 
 
 def test_migrate_times_once(tmp_path):
-    old, new = tmp_path / "old.json", tmp_path / "data" / "new.json"
-    new.parent.mkdir()
+    from app import db
+    old, new = tmp_path / "old.json", tmp_path / "w.db"
     old.write_text('{"bha": {"A": 1}}')
     assert drafts.migrate_times(old, new) is True
-    assert new.read_text() == '{"bha": {"A": 1}}'
+    assert db.get_meta("draft_times", None, new) == {"bha": {"A": 1}}
     old.write_text('{"bha": {"A": 2}}')
-    assert drafts.migrate_times(old, new) is False         # new exists: not copied again
-    assert new.read_text() == '{"bha": {"A": 1}}'
+    assert drafts.migrate_times(old, new) is False         # already there: not copied again
+    assert db.get_meta("draft_times", None, new) == {"bha": {"A": 1}}
     assert old.exists()                                     # original never deleted
-    assert drafts.migrate_times(tmp_path / "missing.json", tmp_path / "x.json") is False
+    assert drafts.migrate_times(tmp_path / "missing.json", tmp_path / "x.db") is False
+
+
+def test_db_drafts_roundtrip_cli_and_import(tmp_path, capsys):
+    f = drafts.DbFile("bha")
+    assert f.read_text() == ""
+    drafts.add_section(f, "Morning", "hello")
+    drafts.add_section(f, "Evening", "bye")
+    assert [t for t, *_ in drafts.parse(f.read_text())[1]] == ["Evening", "Morning"]
+    drafts.edit_section(f, 1, "hello again")
+    assert drafts.main(["show", "bha", "1"]) == 0 and capsys.readouterr().out.strip() == "hello again"
+    assert drafts.main(["clear", "bha", "0"]) == 0
+    assert [t for t, *_ in drafts.parse(f.read_text())[1]] == ["Morning"]
+    old = tmp_path / "jira_draft.txt"
+    old.write_text("==========\nBHA-1\n==========\n\ncomment\n")
+    assert drafts.import_txt({"jira": old}) == {"jira": len(old.read_text())}
+    assert drafts.DbFile("jira").read_text() == old.read_text()
+    assert drafts.import_txt({"jira": old}) == {}            # already has text: not imported twice

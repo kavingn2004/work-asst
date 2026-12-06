@@ -1,0 +1,245 @@
+"""The bot's only tools: an MCP server over stdio that Claude CLI starts for each bot message.
+
+Read tools look at data/work.db. "propose_*" tools change nothing: they queue an action (kind "action") that the owner
+applies or discards on the Bot page. The chat id comes from WA_BOT_SID.
+Protocol: JSON-RPC 2.0, one JSON object per line (MCP stdio transport).
+"""
+import json
+import os
+import sys
+import uuid
+from datetime import date, datetime
+
+from app import db, drafts, jira, loops, projects, repos, sources
+
+SID = os.environ.get("WA_BOT_SID", "")
+LOOP_FILTERS = ("all", "ready", "overdue", "today", "urgent", "later", "closed")
+
+
+def _brief(it, today):
+    return {"id": it["id"], "short": loops.short_id(it["id"]), "kind": it.get("kind"), "title": it.get("title"),
+            "state": loops.state(it, today), "due": it.get("due"), "when": loops.when_text(it, today),
+            "status": it.get("status"), "has_close_msg": bool(it.get("close_msg"))}
+
+
+def _find_item(data, id_):
+    if id_ in data["items"]:
+        return id_
+    hits = [i for i in data["items"] if loops.short_id(i).upper() == id_.upper() or i.upper().endswith("-" + id_.upper())]
+    if len(hits) == 1:
+        return hits[0]
+    raise ValueError(f"no single loop or watch matches {id_!r}" + (f" (matches: {hits[:5]})" if hits else ""))
+
+
+# ---- read tools
+
+def t_today():
+    return {"today": date.today().isoformat(), "now": datetime.now().astimezone().isoformat(timespec="minutes")}
+
+
+def t_search(query, limit=15):
+    rows = db.search(query, min(int(limit), 40))
+    return [{"kind": k, "id": i, "snippet": s} for k, i, s in rows]
+
+
+def t_list_loops(filter="all", kind="", limit=60):
+    if filter not in LOOP_FILTERS:
+        raise ValueError(f"filter must be one of {LOOP_FILTERS}")
+    today = date.today()
+    items = sorted(loops.load()["items"].values(), key=lambda i: loops.sort_key(i, today))
+    def keep(it):
+        st = loops.state(it, today)
+        ok = {"all": st != "closed", "ready": st != "closed" and bool(it.get("close_msg")), "closed": st == "closed"}.get(filter, st == filter)
+        return ok and (not kind or it.get("kind") == kind)
+    out = [_brief(i, today) for i in items if keep(i)]
+    return {"count": len(out), "items": out[:int(limit)]}
+
+
+def t_get_loop(id):
+    data = loops.load()
+    it = data["items"][_find_item(data, id)]
+    return {**it, "state": loops.state(it, date.today()), "when": loops.when_text(it, date.today())}
+
+
+def t_list_jira(category="open", project="", limit=60):
+    issues = jira.load()["issues"]
+    test = {"open": lambda t: t["category"] != "done", "done": lambda t: t["category"] == "done", "all": lambda t: True,
+            "new": lambda t: t["category"] == "new", "indeterminate": lambda t: t["category"] == "indeterminate"}
+    if category not in test:
+        raise ValueError(f"category must be one of {sorted(test)}")
+    out = [{k: t.get(k) for k in ("key", "summary", "status", "category", "due", "updated", "resolved", "parent", "labels", "url")}
+           for t in issues if test[category](t) and (not project or project.lower() in f"{t['summary']} {t.get('parent') or ''}".lower())]
+    return {"count": len(out), "issues": out[:int(limit)], "last_sync": jira.load()["meta"]["last_pull"]}
+
+
+def t_get_project(name):
+    p = projects.load()
+    if name not in p:
+        raise ValueError(f"project must be one of {list(p)}")
+    r = repos.load().get(name, {})
+    return {"summary": p[name], "repo": r.get("repo"), "open_prs": [(x["number"], x["title"]) for x in r.get("open", [])],
+            "recent_merges": [(x["number"], x["title"], (x.get("merged") or "")[:10]) for x in r.get("merged", [])]}
+
+
+def t_list_drafts(tab="bha"):
+    f = drafts.FILES[tab][1]
+    return [{"n": n, "title": s[0]} for n, s in enumerate(drafts.parse(drafts.read(f))[1])]
+
+
+def t_get_draft(tab, n):
+    lines, secs = drafts.parse(drafts.read(drafts.FILES[tab][1]))
+    title, _, b, e = secs[int(n)]
+    return {"title": title, "body": "\n".join(lines[b:e]).strip()}
+
+
+def t_history(kind, id, limit=10):
+    with db.reader() as con:
+        if con is None:
+            return []
+        rows = con.execute("SELECT at, op, body FROM history WHERE kind = ? AND id = ? ORDER BY n DESC LIMIT ?",
+                           (kind, id, int(limit))).fetchall()
+    return [{"at": a, "op": o, "body": json.loads(b) if b else None} for a, o, b in rows]
+
+
+# ---- propose tools: queue only
+
+def _propose(type_, args, why):
+    aid = uuid.uuid4().hex[:12]
+    db.put_doc("action", aid, {"id": aid, "sid": SID, "type": type_, "args": args, "why": why, "status": "pending",
+                               "at": datetime.now().astimezone().isoformat(timespec="seconds")})
+    return {"proposed": aid, "status": "waiting for the owner to press Apply on the Bot page; nothing has changed yet"}
+
+
+def t_propose_add_draft(tab, title, body, why=""):
+    if tab not in drafts.FILES:
+        raise ValueError("tab must be bha, jira or stacx")
+    return _propose("add_draft", {"tab": tab, "title": title, "body": body}, why)
+
+
+def t_propose_set_close_msg(id, text, why=""):
+    return _propose("set_close_msg", {"id": _find_item(loops.load(), id), "text": text}, why)
+
+
+def t_propose_set_due(id, due, why=""):
+    loops._check_due(due or None)
+    return _propose("set_due", {"id": _find_item(loops.load(), id), "due": due or None}, why)
+
+
+EDITABLE = ("how_to_close", "about", "close_msg", "due", "urgent")
+
+
+def t_propose_edit_loop(id, fields, why=""):
+    """Any of the owner fields of a loop or watch in one proposal."""
+    if not isinstance(fields, dict) or not fields or set(fields) - set(EDITABLE):
+        raise ValueError(f"fields: a non-empty object with any of {EDITABLE}")
+    if "due" in fields:
+        fields["due"] = fields["due"] or None
+        loops._check_due(fields["due"])
+    if "urgent" in fields:
+        fields["urgent"] = bool(fields["urgent"])
+    return _propose("edit_loop", {"id": _find_item(loops.load(), id), "fields": fields}, why)
+
+
+def t_propose_mark_done(id, why=""):
+    return _propose("mark_done", {"id": _find_item(loops.load(), id)}, why)
+
+
+def t_propose_update_project(name, fields, why=""):
+    if name not in projects.NAMES or set(fields) - set(projects.FIELDS):
+        raise ValueError(f"name one of {projects.NAMES}; fields only {projects.FIELDS}")
+    return _propose("update_project", {"name": name, "fields": fields}, why)
+
+
+S, I, O = {"type": "string"}, {"type": "integer"}, {"type": "object"}
+TOOLS = {
+    "today": (t_today, "Today's date and time.", {}),
+    "search": (t_search, "Full-text search over loops, watches, Jira tasks, projects and drafts. Returns kind, id, snippet.",
+               {"query": S, "limit": I}, ["query"]),
+    "list_loops": (t_list_loops, f"List loops and watches. filter: one of {LOOP_FILTERS} ('ready' = open with a close msg written). kind: loop or watch.",
+                   {"filter": S, "kind": S, "limit": I}),
+    "get_loop": (t_get_loop, "Everything about one loop or watch: full id or the 4-letter short id (e.g. 6K79).", {"id": S}, ["id"]),
+    "list_jira": (t_list_jira, "My Jira tasks. category: open, done, all, new (To Do), indeterminate (In Progress). project: a word to filter by, e.g. VFARM, rover, RAG, CRM.",
+                  {"category": S, "project": S, "limit": I}),
+    "get_project": (t_get_project, "A project's written summary (about, done, working, todo, blockers) and its repo's open PRs and recent merges. name: VFARM, VFARM EDGE or RAG.",
+                    {"name": S}, ["name"]),
+    "list_drafts": (t_list_drafts, "Section titles of a drafts tab (bha, jira or stacx), newest first.", {"tab": S}),
+    "get_draft": (t_get_draft, "One draft section: tab and its number from list_drafts.", {"tab": S, "n": I}, ["tab", "n"]),
+    "history": (t_history, "Past changes of one record. kind: item (loop/watch), jira, project, draft. id: its full id / key / tab.",
+                {"kind": S, "id": S, "limit": I}, ["kind", "id"]),
+    "slack_thread": (sources.slack_thread, "Read a Slack thread (BHA workspace): a loop's short id (e.g. 6K79) or a thread link. Slow (10-60 s).",
+                     {"loop_or_url": S}, ["loop_or_url"]),
+    "slack_channel": (sources.slack_channel, "Recent messages of a Slack channel (BHA workspace), by id (C0BN30RU3UK = Kavin's workflow-logs) or name. Slow.",
+                      {"channel": S}, ["channel"]),
+    "jira_issue": (sources.jira_issue, "One Jira task in full, live from Jira: description, comments, status, parent, labels. key like BHA-459.",
+                   {"key": S}, ["key"]),
+    "repo_log": (sources.repo_log, "Latest commits of a project's repo (develop branch). project: VFARM (bhavfarm), VFARM EDGE (vfarm-edge), RAG (bharag). path: limit to a folder or file.",
+                 {"project": S, "n": I, "path": S}, ["project"]),
+    "pr_view": (sources.pr_view, "One pull request in full: description, changed files, comments, reviews.", {"project": S, "number": I}, ["project", "number"]),
+    "code_list": (sources.code_list, "List files and folders in a project's code (develop branch). path: folder, empty for the top.", {"project": S, "path": S}, ["project"]),
+    "code_search": (sources.code_search, "Search a project's code (git grep, develop branch). pattern: a regular expression. path: limit to a folder.",
+                    {"project": S, "pattern": S, "path": S}, ["project", "pattern"]),
+    "read_file": (sources.read_file, "Read a file from a project's code (develop branch), with line numbers. start and lines pick a part (max 600 lines).",
+                  {"project": S, "path": S, "start": I, "lines": I}, ["project", "path"]),
+    "propose_add_draft": (t_propose_add_draft, "Queue a new draft section (tab bha, jira or stacx) for the owner to apply. Title like 'BHA Evening Check-in - DD.MM.YYYY'.",
+                          {"tab": S, "title": S, "body": S, "why": S}, ["tab", "title", "body"]),
+    "propose_set_close_msg": (t_propose_set_close_msg, "Queue a close message for a loop or watch.", {"id": S, "text": S, "why": S}, ["id", "text"]),
+    "propose_set_due": (t_propose_set_due, "Queue a new due date (YYYY-MM-DD, or empty to clear) for a loop or watch.", {"id": S, "due": S, "why": S}, ["id", "due"]),
+    "propose_edit_loop": (t_propose_edit_loop, f"Queue changes to a loop's or watch's own fields: any of {EDITABLE} (how_to_close = the steps to close it, about = what it is, due = YYYY-MM-DD or empty, urgent = true/false).",
+                          {"id": S, "fields": O, "why": S}, ["id", "fields"]),
+    "propose_mark_done": (t_propose_mark_done, "Queue marking a loop or watch Done in work asst (not on the dashboard).", {"id": S, "why": S}, ["id"]),
+    "propose_update_project": (t_propose_update_project, "Queue new summary text for a project. fields: any of about, done, working, todo, blockers.",
+                               {"name": S, "fields": O, "why": S}, ["name", "fields"]),
+}
+
+
+def tool_list():
+    out = []
+    for name, spec in TOOLS.items():
+        props = spec[2]
+        out.append({"name": name, "description": spec[1],
+                    "inputSchema": {"type": "object", "properties": props, "required": list(spec[3]) if len(spec) > 3 else []}})
+    return out
+
+
+def handle(msg):
+    """One JSON-RPC request -> response dict, or None for a notification."""
+    method, mid = msg.get("method"), msg.get("id")
+    if mid is None:
+        return None
+    if method == "initialize":
+        result = {"protocolVersion": (msg.get("params") or {}).get("protocolVersion", "2025-06-18"),
+                  "capabilities": {"tools": {}}, "serverInfo": {"name": "work-asst", "version": "1"}}
+    elif method == "tools/list":
+        result = {"tools": tool_list()}
+    elif method == "tools/call":
+        p = msg.get("params") or {}
+        spec = TOOLS.get(p.get("name"))
+        if not spec:
+            return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": f"unknown tool {p.get('name')}"}}
+        try:
+            text, err = json.dumps(spec[0](**(p.get("arguments") or {})), ensure_ascii=False, default=str), False
+        except Exception as e:  # tell the model, do not crash the server
+            text, err = f"{type(e).__name__}: {e}", True
+        result = {"content": [{"type": "text", "text": text[:60000]}], "isError": err}
+    elif method == "ping":
+        result = {}
+    else:
+        return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"no method {method}"}}
+    return {"jsonrpc": "2.0", "id": mid, "result": result}
+
+
+def main():
+    for line in sys.stdin:
+        if not line.strip():
+            continue
+        try:
+            out = handle(json.loads(line))
+        except ValueError:
+            out = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}}
+        if out is not None:
+            sys.stdout.write(json.dumps(out) + "\n")
+            sys.stdout.flush()
+
+
+if __name__ == "__main__":
+    main()

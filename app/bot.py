@@ -1,0 +1,185 @@
+"""The Bot page's engine: each message runs Claude CLI (`claude -p`, the owner's own Claude login, no API key).
+
+Claude gets no built-in tools (--tools ""), only the work-asst MCP server (app/botmcp.py). It can read the database
+and propose changes; a change happens only when the owner presses Apply (apply_action).
+Chats are kind "chat" docs; proposed changes are kind "action" docs.
+"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import uuid
+from datetime import datetime
+from pathlib import Path
+
+from app import db, drafts, loops, projects
+
+ROOT = Path(__file__).resolve().parent.parent
+CLAUDE = os.environ.get("WA_CLAUDE", "claude")
+TIMEOUT = 300
+RUNS = {}  # chat id -> {"steps": [...], "started": t}; a chat is "running" while it is in here
+LOCK = threading.Lock()
+
+SYSTEM = """You are WA Bot, the work asst bot for Kavin (BHA vFarm builder, Stacx24). You answer using the work-asst tools
+only. Sources:
+- Stored (fast): loops and watches from the BHA engine dashboard, Jira tasks, project summaries and repo PRs, the
+  BHA / Jira / Stacx drafts (search, list_*, get_*, history).
+- Live (slower): Slack threads and channels in the BHA workspace (slack_thread, slack_channel), one Jira task in full
+  with its comments (jira_issue), repo commits and pull requests (repo_log, pr_view), and the project code itself
+  (code_list, code_search, read_file) for VFARM = bhavfarm, VFARM EDGE = vfarm-edge, RAG = bharag, develop branch.
+Use the stored data first; go live when the question needs messages, comments or code. Call `today` when dates matter.
+Rules:
+- Look things up before answering; quote ids (e.g. 6K79, BHA-459) so Kavin can find them.
+- You cannot change anything yourself. To add a draft, change a loop's how to close / about / close message / due date /
+  urgent (propose_edit_loop), mark something Done or update a project summary, call a propose_* tool. It queues the change for Kavin to Apply on the Bot page. Never say a change
+  is done; say it is proposed and waiting for Apply.
+- Nothing is ever sent to Slack, Jira or the dashboard from here.
+- Drafts follow Kavin's formats (check-ins, close messages) from his instructions. Simple English, short sentences.
+- Keep answers short: lists over paragraphs."""
+
+
+def now():
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def chats():
+    """All chats, newest first, without their messages."""
+    out = [{k: c[k] for k in ("id", "title", "created", "updated")} for c in db.get_all("chat").values()]
+    return sorted(out, key=lambda c: c["updated"], reverse=True)
+
+
+def get_chat(cid):
+    c = db.get_doc("chat", cid)[0]
+    if not c:
+        return None
+    acts = {a["id"]: a for a in db.get_all("action").values() if a["sid"] == cid}
+    run = RUNS.get(cid)
+    return {**c, "actions": acts, "running": bool(run), "live_steps": list(run["steps"]) if run else [],
+            "started": run["started"] if run else None}
+
+
+def delete_chat(cid):
+    with db.tx():
+        db.put_all("chat", {k: v for k, v in db.get_all("chat").items() if k != cid})
+        db.put_all("action", {k: v for k, v in db.get_all("action").items() if v["sid"] != cid})
+
+
+def _step(event):
+    """One readable line per tool call in a stream-json event."""
+    out = []
+    for part in (event.get("message") or {}).get("content") or []:
+        if part.get("type") == "tool_use":
+            name = part.get("name", "").split("__")[-1]
+            args = ", ".join(f"{k}={str(v)[:40]}" for k, v in (part.get("input") or {}).items())
+            out.append(f"{name}({args})")
+    return out
+
+
+def command(cid, claude_sid, first, mcp_cfg):
+    cmd = [CLAUDE, "-p", "--output-format", "stream-json", "--verbose", "--tools", "",
+           "--mcp-config", mcp_cfg, "--strict-mcp-config", "--allowedTools", "mcp__wa",
+           "--append-system-prompt", SYSTEM]
+    return cmd + (["--session-id", claude_sid] if first else ["--resume", claude_sid])
+
+
+def _run(cid, text, popen=subprocess.Popen):
+    chat = db.get_doc("chat", cid)[0]
+    first = not any(m["role"] == "bot" for m in chat["messages"])
+    started = now()
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+        json.dump({"mcpServers": {"wa": {"command": sys.executable, "args": ["-m", "app.botmcp"], "cwd": str(ROOT),
+                                         "env": {"WA_BOT_SID": cid, "WA_DB": str(db.DB), "PYTHONPATH": str(ROOT)}}}}, f)
+        cfg = f.name
+    reply, error = "", ""
+    try:
+        p = popen(command(cid, chat["claude_session"], first, cfg), cwd=str(ROOT), stdin=subprocess.PIPE,
+                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        timer = threading.Timer(TIMEOUT, p.kill)
+        timer.start()
+        p.stdin.write(text)
+        p.stdin.close()
+        for line in p.stdout:
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            RUNS[cid]["steps"] += _step(ev)
+            if ev.get("type") == "result":
+                reply = ev.get("result") or ""
+                if ev.get("is_error"):
+                    error = reply or ev.get("subtype", "error")
+        p.wait()
+        timer.cancel()
+        if p.returncode and not reply:
+            error = (p.stderr.read() or f"claude exited with {p.returncode}").strip()[-500:]
+    except OSError as e:
+        error = f"could not start Claude CLI: {e}"
+    finally:
+        os.unlink(cfg)
+    acts = [a["id"] for a in db.get_all("action").values() if a["sid"] == cid and a["at"] >= started]
+    with db.tx():
+        chat = db.get_doc("chat", cid)[0]
+        chat["messages"].append({"role": "bot", "text": reply if not error else f"Bot error: {error}", "at": now(),
+                                 "steps": RUNS[cid]["steps"], "actions": acts, "error": bool(error)})
+        chat["updated"] = now()
+        db.put_doc("chat", cid, chat)
+    RUNS.pop(cid, None)
+
+
+def send(cid, text, popen=subprocess.Popen, wait=False):
+    """Add the owner's message and start Claude on it. Returns the chat id. ValueError if busy or empty."""
+    text = (text or "").strip()
+    if not text:
+        raise ValueError("empty message")
+    with LOCK:
+        if cid and cid in RUNS:
+            raise ValueError("the bot is still answering this chat")
+        chat = db.get_doc("chat", cid)[0] if cid else None
+        if not chat:
+            cid = uuid.uuid4().hex[:12]
+            chat = {"id": cid, "title": text[:60], "created": now(), "updated": now(),
+                    "claude_session": str(uuid.uuid4()), "messages": []}
+        chat["messages"].append({"role": "user", "text": text, "at": now()})
+        chat["updated"] = now()
+        db.put_doc("chat", cid, chat)
+        RUNS[cid] = {"steps": [], "started": time.time()}
+    t = threading.Thread(target=_run, args=(cid, text, popen), daemon=True)
+    t.start()
+    if wait:
+        t.join()
+    return cid
+
+
+def apply_action(aid, decision):
+    """decision 'apply' runs the queued change; 'discard' drops it. Each action is used once."""
+    with db.tx():
+        a = db.get_doc("action", aid)[0]
+        if not a or a["status"] != "pending":
+            raise ValueError("no pending action with that id")
+        if decision == "apply":
+            x = a["args"]
+            if a["type"] == "add_draft":
+                drafts.add_section(drafts.FILES[x["tab"]][1], x["title"], x["body"])
+            elif a["type"] in ("set_close_msg", "set_due", "mark_done", "edit_loop"):
+                data = loops.load()
+                if a["type"] == "edit_loop":
+                    loops.edit_owner(data, x["id"], x["fields"])
+                elif a["type"] == "set_close_msg":
+                    loops.edit_owner(data, x["id"], {"close_msg": x["text"]})
+                elif a["type"] == "set_due":
+                    loops.edit_owner(data, x["id"], {"due": x["due"]})
+                else:
+                    loops.done(data, x["id"], datetime.now().astimezone())
+                loops.save(data)
+            elif a["type"] == "update_project":
+                projects.save_one(x["name"], x["fields"], "claude")
+            else:
+                raise ValueError(f"unknown action {a['type']}")
+        elif decision != "discard":
+            raise ValueError("decision must be apply or discard")
+        a.update(status="applied" if decision == "apply" else "discarded", decided=now())
+        db.put_doc("action", aid, a)
+    return a

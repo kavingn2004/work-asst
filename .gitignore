@@ -1,4 +1,10 @@
-.venv/
+data/loops.before-pull.json
+data/loops.lock
+data/*.tmp
+data/work.db
+data/work.db-shm
+data/work.db-wal
+.env
 __pycache__/
 .pytest_cache/
-data/*.tmp
+.venv/

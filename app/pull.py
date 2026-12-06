@@ -45,7 +45,9 @@ def _rows(data, key, route):
 def normalise_loops(data):
     return [{"id": r.get("loop_id") or "AT-" + r["id"], "kind": "loop", "source": "dashboard",
              "title": r.get("title"), "status": r.get("status"), "raised": (r.get("raised_at") or "")[:10] or None,
-             "link": (r.get("airtable") or {}).get("url"), "about": r.get("note") or "", "watch": None}
+             "link": (r.get("airtable") or {}).get("url"), "about": r.get("note") or "", "watch": None,
+             "slack": (r.get("source") or {}).get("url") if (r.get("source") or {}).get("kind") == "slack" else None,
+             "closed_on": r.get("closed_at")}  # the dashboard's own close time
             for r in _rows(data, "loops", ROUTES[0]) if r.get("owner") == OWNER_BUILDER]
 
 
@@ -56,7 +58,7 @@ def _mine(w):
 
 def normalise_watches(data):
     return [{"id": w["watch_id"], "kind": "watch", "source": "dashboard", "title": w.get("decision"),
-             "status": w.get("status"), "raised": None, "link": w.get("thread_link"),
+             "status": w.get("status"), "raised": None, "link": None, "slack": w.get("thread_link"), "closed_on": w.get("closed_at"),
              "about": w.get("next_step") or "", "watch": w["watch_id"]}
             for w in _rows(data, "watches", ROUTES[1]) if _mine(w)]
 
@@ -116,11 +118,27 @@ def run(path=None, fetcher=cdp_fetch_all, now=None):
     """Pull and merge. Any failure keeps the items as they were and records the reason. Exit code."""
     path = Path(path or loops.LOOPS)
     at = now or datetime.now().astimezone().isoformat(timespec="seconds")
+    try:
+        result, err = fetcher(), None  # network first, outside the lock: a page Save never waits on it
+    except Exception as e:
+        result, err = None, e
+    with loops.locked(path):
+        return _apply(path, at, result, err)
+
+
+def _apply(path, at, result, err):
     data = loops.load(path)
     try:
-        ls, ws = _parse(fetcher())
+        if err:
+            raise err
+        ls, ws = _parse(result)
+        before = data["items"]
         data = loops.merge(data, ls + ws, at)
-        data["meta"]["last_pull"] = {"at": at, "ok": True, "reason": "", "loops": len(ls), "watches": len(ws)}
+        # what this pull brought in, so the page can show it
+        new = [{"id": i, "kind": it["kind"], "title": it.get("title") or ""} for i, it in data["items"].items() if i not in before]
+        closed = [i for i, it in data["items"].items() if it.get("closed") and i in before and not before[i].get("closed")]
+        data["meta"]["last_pull"] = {"at": at, "ok": True, "reason": "", "loops": len(ls), "watches": len(ws),
+                                     "new": new, "closed": closed}
         code = 0
     except Exception as e:  # fail closed: old data kept, reason shown on the page
         data["meta"]["last_pull"] = {"at": at, "ok": False, "reason": str(e) if isinstance(e, PullError) else f"{type(e).__name__}: {e}"}
@@ -164,7 +182,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="python3 -m app.pull")
     ap.add_argument("--dry-run", action="store_true", help="merge on a copy and print; save nothing")
     ap.add_argument("--from-samples", metavar="DIR", help="read open-loops.json and decision-watches.json from DIR")
-    ap.add_argument("--loops", default=None, help="loops.json path (default data/loops.json or $WA_LOOPS)")
+    ap.add_argument("--loops", default=None, help="database file (default data/work.db or $WA_DB)")
     a = ap.parse_args(argv)
     if a.dry_run != bool(a.from_samples):
         ap.error("--dry-run and --from-samples go together")

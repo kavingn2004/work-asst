@@ -207,25 +207,34 @@ def test_load_missing_gives_empty():
     assert empty() == {"meta": {"version": 1, "last_pull": None}, "items": {}}
 
 
-def test_save_format(tmp_path):
-    p = tmp_path / "loops.json"
-    d = {"meta": {"version": 1, "last_pull": None}, "items": {"b": {"z": 1, "a": "—"}}}
+def test_save_roundtrip_and_history(tmp_path):
+    from app import db
+    p = tmp_path / "w.db"
+    d = {"meta": {"version": 1, "last_pull": None}, "items": {"b": {"id": "b", "z": 1, "a": "—"}}}
     loops.save(d, p)
-    assert p.read_text() == json.dumps(d, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
     assert loops.load(p) == d
+    loops.save(d, p)                       # nothing changed: nothing logged
+    d["items"]["b"]["last_pulled"] = "2026-12-05T12:00"   # only the pull stamp moved: stored, not logged
+    loops.save(d, p)
+    assert loops.load(p)["items"]["b"]["last_pulled"] == "2026-12-05T12:00"
+    d["items"]["b"]["z"] = 2
+    loops.save(d, p)
+    del d["items"]["b"]
+    loops.save(d, p)
+    with db.reader(p) as con:
+        assert [r[0] for r in con.execute("SELECT op FROM history WHERE id = 'b' ORDER BY n")] == ["insert", "update", "delete"]
 
 
-def test_save_is_atomic(tmp_path, monkeypatch):
-    p = tmp_path / "loops.json"
-    p.write_text("OLD")
-
-    def boom(*a):
-        raise OSError("disk full")
-    monkeypatch.setattr(os, "replace", boom)
-    with pytest.raises(OSError):
-        loops.save({"meta": {}, "items": {}}, p)
-    assert p.read_text() == "OLD"
-    assert [x.name for x in tmp_path.iterdir()] == ["loops.json"]   # no temp file left
+def test_failed_save_changes_nothing(tmp_path):
+    p = tmp_path / "w.db"
+    loops.save({"meta": {"version": 1}, "items": {"a": {"id": "a", "title": "old"}}}, p)
+    with pytest.raises(RuntimeError):
+        with loops.locked(p):
+            d = loops.load(p)
+            d["items"]["a"]["title"] = "new"
+            loops.save(d, p)
+            raise RuntimeError("crash half-way")
+    assert loops.load(p)["items"]["a"]["title"] == "old"   # the whole transaction rolled back
 
 
 # ---- migration
@@ -261,14 +270,26 @@ def test_migrate_fixture():
     assert kiosk["title"].startswith("LOOP-1791223536113-194I kiosk") and kiosk["urgent"] is True
 
 
-def test_migrate_cli_writes_once(tmp_path, monkeypatch):
-    out = tmp_path / "loops.json"
-    monkeypatch.setattr(loops, "LOOPS", out)
+def test_migrate_cli_writes_once():
     assert loops.main(["--migrate", str(FIXTURE)]) == 0
-    first = out.read_bytes()
-    assert len(json.loads(first)["items"]) == 32
-    out.write_text('{"meta": {"version": 1, "last_pull": null}, "items": {}}')
-    assert loops.main(["--migrate", str(FIXTURE)]) == 1          # exists: refused
-    assert json.loads(out.read_text())["items"] == {}
+    assert len(loops.load()["items"]) == 32
+    assert loops.main(["--migrate", str(FIXTURE)]) == 1          # has items: refused
     assert loops.main(["--migrate", str(FIXTURE), "--force"]) == 0
-    assert len(json.loads(out.read_text())["items"]) == 32
+    assert len(loops.load()["items"]) == 32                       # same ids: nothing doubled
+
+
+def test_undone_reopens_and_a_pull_does_not_close_it_again():
+    from datetime import datetime
+    from app import loops
+    id_ = "LOOP-1700000000001-UND1"
+    d = {"meta": {"version": 1, "last_pull": None}, "items": {id_: dict(loops._blank(id_, "loop", "dashboard", "x"), title="t")}}
+    loops.done(d, id_, datetime.fromisoformat("2026-12-05T10:00:00+05:30"))
+    loops.undone(d, id_)
+    it = d["items"][id_]
+    assert it["closed"] is False and it["closed_at"] is None and it["reopened_by"] == "owner"
+    d = loops.merge(d, [{"id": id_, "kind": "loop", "title": "t", "status": "closed"}], "2026-12-05T11:00:00+05:30")
+    assert d["items"][id_]["closed"] is False  # dashboard still says closed: owner's undo wins
+    d = loops.merge(d, [], "2026-12-05T12:00:00+05:30")
+    assert d["items"][id_]["closed"] is False  # gone from the pull: still open
+    loops.done(d, id_, datetime.fromisoformat("2026-12-05T13:00:00+05:30"))
+    assert d["items"][id_]["closed"] is True and d["items"][id_]["reopened_by"] is None

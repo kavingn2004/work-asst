@@ -1,26 +1,40 @@
 """work asst: drafts tabs (as draft_ui.py) and a Loops tab over data/loops.json, on 127.0.0.1:8765.
 
-Run:  python3 -m app.server        (port from WA_PORT; draft paths from WA_*_DRAFT; loops from WA_LOOPS)
+Run:  python3 -m app.server        (port from WA_PORT; draft paths from WA_*_DRAFT; data in WA_DB, default data/work.db)
 Nothing is sent anywhere from this page.
 """
 import html
+import json
+import mimetypes
 import os
 import re
+import subprocess
+import sys
 import threading
 from datetime import date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlencode, urlparse
+import urllib.request
+from urllib.parse import parse_qs, quote, urlencode, urlparse
 
-from app import drafts, loops
+from app import bot, db, drafts, jira, loops, projects, repos
 
 HISTORY = drafts.History(drafts.FILES)
-# shortcut: one in-process lock; the pull timer is a separate process and can still race a save
-# (both are load-modify-save of a small file). Upgrade to a file lock if lost edits are ever seen.
+# Threads of this server; loops.locked() is what keeps the separate pull timer process out.
 LOCK = threading.Lock()
 CHIPS = [("all", "All"), ("overdue", "Overdue"), ("today", "Today"), ("urgent", "Urgent"), ("later", "Later"), ("closed", "Closed")]
 EDIT_KEYS = {"id", "due", "urgent", "about", "how_to_close", "close_msg"}
 esc = html.escape
+ROOT = Path(__file__).resolve().parent.parent
+_VENV_PY = ROOT / ".venv" / "bin" / "python"
+# Same command the 15-min timer runs; the venv has websocket-client, the page's python may not.
+PULL_CMD = [str(_VENV_PY if _VENV_PY.exists() else sys.executable), "-m", "app.pull"]
+CDP = os.environ.get("WA_CDP", "http://127.0.0.1:9222")
+# Open buttons may only send Chrome to these sites (the loop record, its Slack thread, the dashboard).
+OPEN_HOSTS = ("slack.com", "airtable.com", "dashboard.bhanetwork.org", "atlassian.net")
+# Addresses of the React page (it routes them itself); "/" with ?f=… is still the old HTML page.
+PAGES = {"/home", "/bha", "/jira", "/stacx", "/loops", "/tasks", "/vfarm", "/vfarm-edge", "/rag", "/bot"}
+WEB = Path(os.environ.get("WA_WEB", Path(__file__).resolve().parent.parent / "web" / "dist"))  # built React page
 
 CSS = """
 :root{--bg:#f4f5f7;--card:#fff;--fg:#1c1e21;--mut:#6b7280;--bd:#e3e5e8;--acc:#2563eb;--acc-fg:#fff;--dan:#dc2626;--code:#f7f8fa;--sh:0 1px 2px rgba(0,0,0,.05),0 2px 8px rgba(0,0,0,.04)}
@@ -270,6 +284,57 @@ def loops_page(data, chip):
     return shell("loops", "Loops", body, data)
 
 
+def api_state():
+    """Everything the React page shows, with state rules computed here so they live in one place."""
+    today = date.today()
+    out = {"today": today.isoformat(), "drafts": {}, "loops": []}
+    for tab, (title, f) in drafts.FILES.items():
+        lines, sections = drafts.parse(drafts.read(f))
+        seen = drafts.stamp(tab, f, [s[0] for s in sections])
+        secs = []
+        for i, (t, _, b, e) in enumerate(sections):
+            body = "\n".join(lines[b:e]).strip()
+            if body:
+                due, st = drafts.due_badge(t)
+                secs.append({"i": i, "title": t, "body": body, "generated": seen.get(t), "due": due, "state": st})
+        out["drafts"][tab] = {"title": title, "path": str(f).replace(str(Path.home()), "~"), "sections": secs,
+                              "undo": len(HISTORY.undo_stack[tab]), "redo": len(HISTORY.redo_stack[tab])}
+    data = loops.load()
+    for it in sorted(data["items"].values(), key=lambda i: loops.sort_key(i, today)):
+        out["loops"].append(dict(it, state=loops.state(it, today), short_id=loops.short_id(it["id"]),
+                                 when=loops.when_text(it, today)))
+    out["last_pull"] = data["meta"].get("last_pull")
+    j = jira.load()
+    out["jira"] = {"issues": j["issues"], "last_pull": j["meta"].get("last_pull"), "login": jira.login_status()}
+    out["projects"] = projects.load()
+    out["repos"] = repos.load()
+    return out
+
+
+def slack_web_url(url):
+    """archives/C/p<ts> shows Slack's "open the app" page in a browser; messages/C/convo/C-<ts> opens the thread."""
+    m = re.fullmatch(r"(https://[a-z0-9-]+\.slack\.com)/archives/([A-Z0-9]+)/p(\d{10})(\d{6})(?:\?.*)?", url)
+    return f"{m[1]}/messages/{m[2]}/convo/{m[2]}-{m[3]}.{m[4]}" if m else url
+
+
+def navigate_tab(tab, url):
+    """Load url in an already open tab (same Slack or dashboard tab, no new tab). False if it could not."""
+    try:
+        import websocket  # lazy: in the venv the service runs in
+        ws = websocket.create_connection(tab["webSocketDebuggerUrl"], timeout=5)
+    except Exception:
+        return False
+    try:
+        ws.send(json.dumps({"id": 1, "method": "Page.navigate", "params": {"url": url}}))
+        while json.loads(ws.recv()).get("id") != 1:
+            pass
+        return True
+    except Exception:
+        return False
+    finally:
+        ws.close()
+
+
 class Handler(BaseHTTPRequestHandler):
     def _send(self, code, body, ctype="text/html; charset=utf-8"):
         self.send_response(code)
@@ -278,17 +343,38 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _json(self, obj):
+        return self._send(200, json.dumps(obj, ensure_ascii=False).encode(), "application/json")
+
     def _redirect(self, tab):
+        if self.headers.get("X-WA"):  # React page: no redirect, it reloads /api/state itself
+            self.send_response(204)
+            return self.end_headers()
         self.send_response(303)
         self.send_header("Location", f"/?f={tab}")
         self.end_headers()
 
     def do_GET(self):
         url = urlparse(self.path)
-        if url.path == "/api/loops.json":
-            p = loops.LOOPS
-            body = p.read_bytes() if p.exists() else b'{"items": {}, "meta": {"last_pull": null, "version": 1}}\n'
-            return self._send(200, body, "application/json")
+        if url.path == "/api/loops.json":  # read-only view for a chat agent, same shape as the old loops.json
+            return self._send(200, (json.dumps(loops.load(), sort_keys=True, indent=2, ensure_ascii=False) + "\n").encode(),
+                              "application/json")
+        if url.path == "/api/bot":
+            return self._json(bot.chats())
+        if url.path.startswith("/api/bot/"):
+            c = bot.get_chat(url.path.rsplit("/", 1)[1])
+            return self._json(c) if c else self.send_error(404)
+        if url.path == "/api/state":
+            return self._send(200, json.dumps(api_state()).encode(), "application/json")
+        if (url.path in PAGES or url.path == "/" and not url.query) and (WEB / "index.html").exists():
+            return self._send(200, (WEB / "index.html").read_bytes())
+        if url.path == "/favicon.svg" and (WEB / "favicon.svg").is_file():
+            return self._send(200, (WEB / "favicon.svg").read_bytes(), "image/svg+xml")
+        if url.path.startswith("/assets/"):
+            f = (WEB / url.path.lstrip("/")).resolve()
+            if not f.is_relative_to(WEB.resolve() / "assets") or not f.is_file():
+                return self.send_error(404)
+            return self._send(200, f.read_bytes(), mimetypes.guess_type(f.name)[0] or "application/octet-stream")
         if url.path != "/":
             return self.send_error(404)
         q = parse_qs(url.query)
@@ -301,6 +387,48 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         n = int(self.headers.get("Content-Length", 0))
+        if self.path == "/pull":
+            self.rfile.read(n)
+            return self.pull()
+        if self.path == "/jira/login":
+            # X-WA is a custom header: a page on another site cannot send it, so it cannot swap the token or site
+            if not self.headers.get("X-WA"):
+                return self.send_error(403, "not from the work asst page")
+            form = parse_qs(self.rfile.read(n).decode(), keep_blank_values=True)
+            try:
+                with LOCK:
+                    jira.save_login(*(form.get(k, [""])[0] for k in ("site", "email", "token")))
+            except ValueError as e:
+                return self.send_error(400, str(e))
+            subprocess.run([PULL_CMD[0], "-m", "app.jira"], cwd=ROOT, capture_output=True, timeout=60, env={**os.environ, "WA_DB": str(loops.LOOPS)})  # sync now with it
+            self.send_response(204)
+            return self.end_headers()
+        if self.path in ("/bot/send", "/bot/action", "/bot/delete"):
+            if not self.headers.get("X-WA"):  # only the work asst page may start the bot or apply its changes
+                return self.send_error(403, "not from the work asst page")
+            form = {k: v[0] for k, v in parse_qs(self.rfile.read(n).decode(), keep_blank_values=True).items()}
+            try:
+                if self.path == "/bot/send":
+                    return self._json({"id": bot.send(form.get("id") or None, form.get("text", ""))})
+                if self.path == "/bot/action":
+                    return self._json(bot.apply_action(form.get("id", ""), form.get("decision", "")))
+                bot.delete_chat(form.get("id", ""))
+                return self._json({"ok": True})
+            except (ValueError, KeyError, IndexError) as e:
+                return self.send_error(400, str(e)[:200])
+        if self.path == "/projects/edit":
+            if not self.headers.get("X-WA"):
+                return self.send_error(403, "not from the work asst page")
+            form = parse_qs(self.rfile.read(n).decode(), keep_blank_values=True)
+            try:
+                projects.save_one(form.get("project", [""])[0],
+                                  {k: v[0].replace("\r\n", "\n") for k, v in form.items() if k != "project"}, "owner")
+            except ValueError as e:
+                return self.send_error(400, str(e))
+            self.send_response(204)
+            return self.end_headers()
+        if self.path == "/open":
+            return self.open_in_chrome(parse_qs(self.rfile.read(n).decode()).get("url", [""])[0])
         form = parse_qs(self.rfile.read(n).decode(), keep_blank_values=True)
         val = lambda k: form.get(k, [""])[0].replace("\r\n", "\n").strip()  # noqa: E731
         if self.path.startswith("/loops/"):
@@ -342,8 +470,43 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_error(404)
         self._redirect(tab)
 
-    def loops_post(self, form, val):
+    def open_in_chrome(self, url):
+        """Open a link as a new tab in the debug-port Chrome (signed in to BHA Slack), not the default browser."""
+        u = urlparse(url)
+        if u.scheme != "https" or not any(u.hostname == h or (u.hostname or "").endswith("." + h) for h in OPEN_HOSTS):
+            return self.send_error(400, "link not allowed")
+        url = slack_web_url(url)
+        try:
+            tabs = json.load(urllib.request.urlopen(f"{CDP}/json", timeout=5))
+            site = "slack.com" if (u.hostname or "").endswith("slack.com") else u.hostname
+            tab = next((t for t in tabs if t.get("type") == "page" and (urlparse(t.get("url", "")).hostname or "").endswith(site)), None)
+            if tab is None or not navigate_tab(tab, url):
+                req = urllib.request.Request(f"{CDP}/json/new?{quote(url, safe=':/?&=#%.-_~')}", method="PUT")
+                tab = json.load(urllib.request.urlopen(req, timeout=5))
+            urllib.request.urlopen(f"{CDP}/json/activate/{tab['id']}", timeout=5)
+        except (OSError, ValueError, KeyError):
+            return self.send_error(503, "debug Chrome not running")
+        self.send_response(204)
+        self.end_headers()
+
+    def pull(self):
+        """Pull now button: one read-only pull. A JSON copy of the loops is kept first, so a bad pull can be undone."""
         with LOCK:
+            before = Path(loops.LOOPS).with_name("loops.before-pull.json")
+            before.write_text(json.dumps(loops.load(), sort_keys=True, indent=2, ensure_ascii=False) + "\n")
+            try:
+                r = subprocess.run(PULL_CMD, cwd=ROOT, env={**os.environ, "WA_DB": str(loops.LOOPS)},
+                                   capture_output=True, text=True, timeout=60)
+                subprocess.run([PULL_CMD[0], "-m", "app.jira"], cwd=ROOT, capture_output=True, timeout=60, env={**os.environ, "WA_DB": str(loops.LOOPS)})  # its own error goes in jira.json
+            except subprocess.TimeoutExpired:
+                return self.send_error(504, "pull took over 60 s")
+        if r.returncode:  # pull.run already wrote the reason into meta.last_pull; the page shows it
+            return self._send(502, (r.stdout or r.stderr or "pull failed").strip()[-300:].encode(), "text/plain")
+        self.send_response(204)
+        self.end_headers()
+
+    def loops_post(self, form, val):
+        with LOCK, loops.locked():
             data = loops.load()
             try:
                 if self.path == "/loops/add":
@@ -362,6 +525,8 @@ class Handler(BaseHTTPRequestHandler):
                     loops.edit_owner(data, val("id"), fields)
                 elif self.path == "/loops/done":
                     loops.done(data, val("id"), datetime.now().astimezone())
+                elif self.path == "/loops/undone":
+                    loops.undone(data, val("id"))
                 else:
                     return self.send_error(404)
             except (KeyError, ValueError) as e:
@@ -379,8 +544,10 @@ def make_server(port=None):
 
 
 def main():
-    if "WA_TIMES" not in os.environ:
+    if "WA_DB" not in os.environ:
+        print("imported from JSON:", db.import_json() or "nothing (database already has data)")
         drafts.migrate_times()  # switch day: copy ~/projects/bha/.draft_times.json once, if data/ has none
+        drafts.import_txt()     # old ~/projects/bha/draft.txt etc., once, into empty draft tabs
     httpd = make_server()
     print(f"work asst on http://127.0.0.1:{httpd.server_address[1]}")
     httpd.serve_forever()

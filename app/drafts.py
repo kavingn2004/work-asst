@@ -1,23 +1,57 @@
-"""Draft .txt files: parse sections, stamp first-seen times, edit / clear / undo.
+"""Drafts (BHA, Jira, Stacx): parse sections, stamp first-seen times, edit / clear / undo.
 
-Moved from ~/projects/bha/draft_ui.py with the logic unchanged; the handler's edit/clear/undo
-steps are pulled out into functions so they can be tested.
+Each tab's text is one row in data/work.db (kind "draft"); DbFile stands in for the old .txt file, so the section
+logic from ~/projects/bha/draft_ui.py is unchanged. Moved off ~/projects/bha/draft.txt etc. on 2026-12-05.
+
+Write drafts from a shell (Claude does this for check-ins and replies):
+  python3 -m app.drafts list                       sections of every tab
+  python3 -m app.drafts show bha [N]               whole tab, or section N
+  python3 -m app.drafts add bha "Title" < body.txt new section at the top
+  python3 -m app.drafts set bha N < body.txt       replace section N's body
+  python3 -m app.drafts clear bha N                delete section N
+  python3 -m app.drafts export bha > file / import bha < file   whole text out / in
 """
 import json
 import os
 import re
-import shutil
 import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 HOME = Path.home()
-FILES = {"bha": ("BHA drafts", Path(os.environ.get("WA_BHA_DRAFT", HOME / "projects/bha/draft.txt"))),
-         "jira": ("Jira drafts", Path(os.environ.get("WA_JIRA_DRAFT", HOME / "projects/bha/jira_draft.txt"))),
-         "stacx": ("Stacx drafts", Path(os.environ.get("WA_STACX_DRAFT", HOME / "projects/stacx/draft.txt")))}
+class DbFile:
+    """A draft tab that looks like a text file (read_text / write_text / exists / stat) but lives in the database."""
+
+    def __init__(self, tab, path=None):
+        self.tab, self.path, self.name = tab, path, f"{tab} drafts"
+
+    def __str__(self):
+        return f"work asst database · {self.name}"
+
+    def exists(self):
+        return True
+
+    def read_text(self):
+        from app import db
+        return (db.get_doc("draft", self.tab, self.path)[0] or {}).get("text", "")
+
+    def write_text(self, text):
+        from app import db
+        db.put_doc("draft", self.tab, {"text": text}, self.path)
+
+    def stat(self):
+        from app import db
+        from datetime import datetime
+        updated = db.get_doc("draft", self.tab, self.path)[1]
+        return type("Stat", (), {"st_mtime": datetime.fromisoformat(updated).timestamp() if updated else time.time()})
+
+
+FILES = {"bha": ("BHA drafts", DbFile("bha")), "jira": ("Jira drafts", DbFile("jira")), "stacx": ("Stacx drafts", DbFile("stacx"))}
+OLD_FILES = {"bha": HOME / "projects/bha/draft.txt", "jira": HOME / "projects/bha/jira_draft.txt",
+             "stacx": HOME / "projects/stacx/draft.txt"}  # the .txt files before 2026-12-05
 DUE = re.compile(r"due (\d{4}-\d{2}-\d{2})")   # "… - due 2026-12-07" in a section title
 RULE = re.compile(r"^[=-]{10,}$")
-TIMES = Path(os.environ.get("WA_TIMES", ROOT / "data/draft_times.json"))  # {tab: {title: first seen}}
+TIMES = None  # database file for the generated times (meta "draft_times": {tab: {title: first seen}}); None: data/work.db
 OLD_TIMES = HOME / "projects/bha/.draft_times.json"
 
 
@@ -51,11 +85,9 @@ def parse(text):
 def stamp(tab, f, titles, path=None):
     """When each section title was first seen: the file's last-change time at that moment.
     Titles present on the very first run get None (their real time is not known)."""
+    from app import db  # here, not at the top: db imports nothing from drafts, but loops imports drafts
     path = path or TIMES
-    try:
-        data = json.loads(path.read_text())
-    except (OSError, ValueError):
-        data = {}
+    data = db.get_meta("draft_times", {}, path)
     first = tab not in data
     seen = data.setdefault(tab, {})
     mtime = f.stat().st_mtime if f.exists() else time.time()
@@ -63,18 +95,16 @@ def stamp(tab, f, titles, path=None):
     for t in new:
         seen[t] = None if first else mtime
     if new or first:
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data))
-        tmp.replace(path)
+        db.put_meta("draft_times", data, path)
     return seen
 
 
 def migrate_times(old=OLD_TIMES, new=None):
-    """Copy the old generated-times file once, only if the new one is missing. Never deletes old."""
-    new = new or TIMES
-    if new.exists() or not old.exists():
+    """Copy the old draft_ui.py generated-times file into the database once, only if it has none. Never deletes old."""
+    from app import db
+    if db.get_meta("draft_times", None, new) is not None or not old.exists():
         return False
-    shutil.copyfile(old, new)
+    db.put_meta("draft_times", json.loads(old.read_text()), new)
     return True
 
 
@@ -193,3 +223,55 @@ class History:
     def forget(self, tab):
         self.undo_stack[tab].clear()
         self.redo_stack[tab].clear()
+
+
+def import_txt(files=None):
+    """One-time move of the old .txt drafts into the database. A tab that already has text is left alone."""
+    out = {}
+    for tab, f in (files or OLD_FILES).items():
+        if f.exists() and not FILES[tab][1].read_text():
+            FILES[tab][1].write_text(f.read_text())
+            out[tab] = len(f.read_text())
+    return out
+
+
+def main(argv=None):
+    import sys
+    a = list(sys.argv[1:] if argv is None else argv)
+    cmd, tab = (a + ["", ""])[:2]
+    if cmd == "list":
+        for k, (title, f) in FILES.items():
+            _, secs = parse(read(f))
+            print(f"{k}: {title}")
+            for n, sec in enumerate(secs):
+                print(f"  {n}. {sec[0]}")
+        return 0
+    if tab not in FILES:
+        print(__doc__, file=sys.stderr)
+        return 2
+    f = FILES[tab][1]
+    if cmd == "show":
+        if len(a) > 2:
+            lines, secs = parse(read(f))
+            _, _, b, e = secs[int(a[2])]
+            print("\n".join(lines[b:e]).strip())
+        else:
+            print(read(f), end="")
+    elif cmd == "export":
+        sys.stdout.write(read(f))
+    elif cmd == "import":
+        f.write_text(sys.stdin.read())
+    elif cmd == "add" and len(a) > 2:
+        add_section(f, a[2], sys.stdin.read())
+    elif cmd == "set" and len(a) > 2:
+        edit_section(f, a[2], sys.stdin.read())
+    elif cmd == "clear" and len(a) > 2:
+        clear_section(f, a[2])
+    else:
+        print(__doc__, file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,202 @@
+"""Live, read-only sources for WA Bot: Slack (debug Chrome), Jira issue detail (REST), repos and code (gh / git).
+
+Every function runs one fixed command or request; nothing here writes anywhere. Inputs are checked so a value can
+never become a command option or leave the repo (no leading "-", no "..").
+"""
+import base64
+import json
+import re
+import subprocess
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+from app import jira, loops, repos
+
+HOME = Path.home()
+# project -> (local clone, branch to read). The bot reads origin/<branch>, fetched at most every FETCH_EVERY seconds.
+CODE = {"VFARM": (HOME / "orca/workspaces/bhavfarm/bha-327", "develop"),
+        "VFARM EDGE": (HOME / "orca/workspaces/vfarm-edge/land_rover", "develop"),
+        "RAG": (HOME / "projects/bha/bharag", "develop")}
+FETCH_EVERY = 1800
+MAX = 20000  # characters handed back per call
+
+
+def _clip(text, n=MAX):
+    return text if len(text) <= n else text[:n] + f"\n… [cut, {len(text) - n} more characters]"
+
+
+def _safe(value, what):
+    value = (value or "").strip()
+    if value.startswith("-") or ".." in value.split("/") or "\x00" in value:
+        raise ValueError(f"bad {what}: {value!r}")
+    return value
+
+
+def _git(project, *args, run=None, ok=(0,)):
+    run = run or subprocess.run
+    if project not in CODE:
+        raise ValueError(f"project must be one of {list(CODE)}")
+    repo, branch = CODE[project]
+    head = repo / ".git" / "FETCH_HEAD"
+    if not head.exists() or time.time() - head.stat().st_mtime > FETCH_EVERY:
+        run(["git", "-C", str(repo), "fetch", "-q", "origin", branch], capture_output=True, timeout=60)
+    r = run(["git", "-C", str(repo), *[a.replace("{ref}", f"origin/{branch}") for a in args]],
+            capture_output=True, text=True, timeout=60)
+    if r.returncode not in ok and not r.stdout:
+        raise ValueError((r.stderr or "git failed").strip()[:300])
+    return r.stdout
+
+
+# ---- code
+
+def code_list(project, path=""):
+    path = _safe(path, "path").strip("/")
+    out = _git(project, "ls-tree", "--name-only", "{ref}" + (f":{path}" if path else ""))
+    return {"project": project, "path": path or "/", "entries": out.split("\n")[:400]}
+
+
+def code_search(project, pattern, path=""):
+    path = _safe(path, "path")
+    out = _git(project, "grep", "-n", "-I", "--max-count=20", "-e", pattern, "{ref}", "--", path or ".", ok=(0, 1))  # 1 = no match
+    lines = [l.split(":", 1)[1] if l.startswith("origin/") else l for l in out.split("\n") if l]
+    return {"project": project, "matches": len(lines), "lines": lines[:200]}
+
+
+def read_file(project, path, start=1, lines=200):
+    path = _safe(path, "path").lstrip("/")
+    text = _git(project, "show", f"{{ref}}:{path}")
+    rows = text.split("\n")
+    start = max(1, int(start))
+    part = rows[start - 1:start - 1 + min(int(lines), 600)]
+    return {"project": project, "path": path, "total_lines": len(rows), "from": start,
+            "text": _clip("\n".join(f"{start + i}: {l}" for i, l in enumerate(part)))}
+
+
+def repo_log(project, n=20, path=""):
+    path = _safe(path, "path")
+    out = _git(project, "log", "{ref}", f"-n{min(int(n), 100)}", "--date=short", "--format=%h %ad %an: %s", "--", path or ".")
+    return {"project": project, "commits": out.strip().split("\n")}
+
+
+def pr_view(project, number, run=None):
+    run = run or subprocess.run
+    repo = repos.REPOS.get(project)
+    if not repo:
+        raise ValueError(f"project must be one of {list(repos.REPOS)}")
+    r = run(["gh", "pr", "view", str(int(number)), "-R", repo, "--json",
+             "number,title,state,author,body,url,headRefName,baseRefName,createdAt,mergedAt,files,comments,reviews"],
+            capture_output=True, text=True, timeout=60)
+    if r.returncode:
+        raise ValueError((r.stderr or "gh failed").strip()[:300])
+    d = json.loads(r.stdout)
+    d["files"] = [f"{f['path']} (+{f['additions']} -{f['deletions']})" for f in d.get("files", [])][:100]
+    d["comments"] = [f"{(c.get('author') or {}).get('login')}: {c.get('body', '')[:800]}" for c in d.get("comments", [])][-15:]
+    d["reviews"] = [f"{(c.get('author') or {}).get('login')} {c.get('state')}: {c.get('body', '')[:500]}" for c in d.get("reviews", [])][-10:]
+    d["body"] = _clip(d.get("body") or "", 8000)
+    return d
+
+
+# ---- Jira
+
+def adf_text(node):
+    """Plain text from Jira's rich-text (Atlassian Document Format)."""
+    if isinstance(node, str):
+        return node
+    if not isinstance(node, dict):
+        return ""
+    if node.get("type") == "text":
+        return node.get("text", "")
+    if node.get("type") in ("hardBreak",):
+        return "\n"
+    inner = "".join(adf_text(c) for c in node.get("content") or [])
+    if node.get("type") in ("paragraph", "heading", "codeBlock", "blockquote"):
+        return inner + "\n"
+    if node.get("type") == "listItem":
+        return "- " + inner
+    if node.get("type") == "mention":
+        return "@" + (node.get("attrs") or {}).get("text", "").lstrip("@")
+    return inner
+
+
+def jira_issue(key, opener=urllib.request.urlopen):
+    key = key.strip().upper()
+    if not re.fullmatch(r"[A-Z][A-Z0-9]+-\d+", key):
+        raise ValueError("key looks like BHA-459")
+    env = jira.read_env()
+    if not env.get("JIRA_TOKEN"):
+        raise ValueError("Jira is not connected (no key saved)")
+    auth = base64.b64encode(f"{env['JIRA_EMAIL']}:{env['JIRA_TOKEN']}".encode()).decode()
+    q = urllib.parse.urlencode({"fields": "summary,status,description,comment,duedate,parent,labels,created,updated,resolutiondate,assignee"})
+    req = urllib.request.Request(f"{env['JIRA_SITE'].rstrip('/')}/rest/api/3/issue/{key}?{q}",
+                                 headers={"Authorization": f"Basic {auth}", "Accept": "application/json"})
+    with opener(req, timeout=20) as r:
+        f = json.load(r)["fields"]
+    comments = (f.get("comment") or {}).get("comments", [])
+    return {"key": key, "summary": f.get("summary"), "status": (f.get("status") or {}).get("name"),
+            "assignee": (f.get("assignee") or {}).get("displayName"), "due": f.get("duedate"),
+            "parent": ((f.get("parent") or {}).get("fields") or {}).get("summary"), "labels": f.get("labels"),
+            "created": f.get("created"), "updated": f.get("updated"), "resolved": f.get("resolutiondate"),
+            "description": _clip(adf_text(f.get("description")).strip(), 8000),
+            "comments": [f"{(c.get('author') or {}).get('displayName')} {c.get('created', '')[:16]}: {_clip(adf_text(c.get('body')).strip(), 1500)}"
+                         for c in comments][-15:]}
+
+
+# ---- Slack (read through the debug-port Chrome that is signed in to BHA Slack)
+
+def _tab():
+    from app import slack
+    try:
+        return slack.Tab()
+    except OSError:
+        raise ValueError("the debug Chrome is not running (port 9222). Start it: ~/projects/personal/work-asst/scripts/start-chrome.sh "
+                         "(it also starts by itself at login)") from None
+
+
+PANE = "(document.querySelector('[data-qa=\"message_pane\"]')||document.querySelector('.p-message_pane')||{}).innerText||''"
+
+
+def slack_thread(loop_or_url):
+    from app import slack
+    v = loop_or_url.strip()
+    if not v.startswith("https://"):
+        data = loops.load()["items"]
+        hits = [i for i in data.values() if i["id"] == v or loops.short_id(i["id"]).upper() == v.upper()]
+        if not hits or not hits[0].get("slack"):
+            raise ValueError(f"no Slack thread known for {v!r}")
+        v = hits[0]["slack"]
+    url = slack.convo_url(v)
+    if not url:
+        raise ValueError("not a Slack thread link (…slack.com/archives/C…/p…)")
+    tab = _tab()
+    try:
+        text = tab.thread_text(url)
+    finally:
+        tab.close()
+    if not text:
+        raise ValueError("the thread did not load (is BHA Slack signed in, in the debug Chrome?)")
+    return {"url": v, "text": _clip(text)}
+
+
+def slack_channel(channel):
+    from app import slack
+    channel = _safe(channel, "channel").lstrip("#")
+    if not re.fullmatch(r"[A-Za-z0-9._-]{2,80}", channel):
+        raise ValueError("channel: an id like C0BN30RU3UK or a name like workflow-logs-kavin")
+    tab = _tab()
+    try:
+        tab.call("Page.navigate", url=f"https://bayshorizonnetwork.slack.com/messages/{channel}")
+        text = ""
+        for _ in range(25):
+            time.sleep(1.5)
+            text = tab.call("Runtime.evaluate", expression=PANE, returnByValue=True).get("result", {}).get("value") or ""
+            if len(text) > 500:
+                time.sleep(2)
+                text = tab.call("Runtime.evaluate", expression=PANE, returnByValue=True)["result"]["value"]
+                break
+    finally:
+        tab.close()
+    if not text:
+        raise ValueError("the channel did not load (name right? BHA Slack signed in, in the debug Chrome?)")
+    return {"channel": channel, "recent": _clip(text[-MAX:])}

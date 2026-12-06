@@ -1,19 +1,18 @@
-"""data/loops.json: load/save, state rules, merge of a dashboard pull, owner edits, followups migration."""
+"""Loops and watches (kind "item" in data/work.db): load/save, state rules, merge of a dashboard pull, owner edits."""
 import argparse
 import copy
-import json
 import os
 import re
 import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from app import drafts
+from app import db, drafts
 
 ROOT = Path(__file__).resolve().parent.parent
-LOOPS = Path(os.environ.get("WA_LOOPS", ROOT / "data/loops.json"))
+LOOPS = db.DB  # the database file; every path= below means a database file
 
-PULLED = {"title", "status", "raised", "link", "watch", "last_pulled"}
+PULLED = {"title", "status", "raised", "link", "slack", "closed_on", "watch", "last_pulled"}  # link: the loop record; slack: its thread
 OWNER = {"due", "urgent", "how_to_close", "close_msg"}
 # One status rule for every source. 'escalating' is the dashboard's short state while an escalation posts.
 OPEN = {"open", "in progress", "watching", "escalating"}
@@ -28,23 +27,23 @@ def is_open(status):
     return (status or "").lower() in OPEN
 
 
+def locked(path=None):
+    """Hold for a whole load -> change -> save: one SQLite write transaction, so the page and the pull never overwrite each other."""
+    return db.tx(path or LOOPS)
+
+
 def load(path=None):
-    path = Path(path or LOOPS)
-    if not path.exists():
-        return {"meta": {"version": 1, "last_pull": None}, "items": {}}
-    return json.loads(path.read_text(encoding="utf-8"))
+    path = path or LOOPS
+    with db.reader(path):
+        return {"meta": db.get_meta("loops_meta", {"version": 1, "last_pull": None}, path), "items": db.get_all("item", path)}
 
 
 def save(data, path=None):
-    """Atomic: temp file in the same dir, then os.replace. Sorted keys, indent 2, trailing newline."""
-    path = Path(path or LOOPS)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(data, sort_keys=True, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    try:
-        os.replace(tmp, path)
-    except BaseException:
-        tmp.unlink(missing_ok=True)
-        raise
+    """Writes only the items that changed (each change goes into the history table) and the meta, in one transaction."""
+    path = path or LOOPS
+    with db.tx(path):
+        db.put_all("item", data["items"], path)
+        db.put_meta("loops_meta", data["meta"], path)
 
 
 def _due(item):
@@ -86,7 +85,7 @@ def short_id(id_):
 
 def _blank(id_, kind, source, now_iso):
     return {"id": id_, "kind": kind, "source": source, "title": "", "status": "open", "raised": None,
-            "link": None, "watch": None, "due": None, "urgent": False, "about": "", "about_edited": False,
+            "link": None, "slack": None, "closed_on": None, "watch": None, "due": None, "urgent": False, "about": "", "about_edited": False,
             "how_to_close": "", "close_msg": "", "closed": False, "closed_at": None,
             "first_seen": now_iso, "last_pulled": None}
 
@@ -110,13 +109,13 @@ def merge(data, pulled, now_iso):
         if not it.get("about_edited"):
             it["about"] = p.get("about") or ""
         if not is_open(p.get("status")):
-            if not it["closed"]:
+            if not it["closed"] and it.get("reopened_by") != "owner":
                 it["closed"], it["closed_at"] = True, now_iso
         elif it["closed"] and it.get("closed_by") != "owner":
             it["closed"], it["closed_at"] = False, None
     for id_, it in items.items():
         # only dashboard items close on absence: the pull keeps only the owner's rows
-        if id_ not in seen and it["source"] == "dashboard" and not it["closed"]:
+        if id_ not in seen and it["source"] == "dashboard" and not it["closed"] and it.get("reopened_by") != "owner":
             it["closed"], it["closed_at"] = True, now_iso
     return data
 
@@ -157,7 +156,13 @@ def edit_owner(data, id_, fields):
 
 def done(data, id_, now):
     it = data["items"][id_]
-    it.update(closed=True, closed_at=now.isoformat(timespec="seconds"), closed_by="owner")
+    it.update(closed=True, closed_at=now.isoformat(timespec="seconds"), closed_by="owner", reopened_by=None)
+
+
+def undone(data, id_):
+    """Back to open. reopened_by keeps a later pull from closing it again while the dashboard still says closed."""
+    it = data["items"][id_]
+    it.update(closed=False, closed_at=None, closed_by=None, reopened_by="owner")
 
 
 def migrate_followups(text, now=None):
@@ -185,17 +190,16 @@ def migrate_followups(text, now=None):
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="python3 -m app.loops")
     ap.add_argument("--migrate", metavar="FOLLOWUPS", required=True)
-    ap.add_argument("--force", action="store_true", help="rebuild loops.json even if it exists")
+    ap.add_argument("--force", action="store_true", help="add the followups cards even if items exist")
     a = ap.parse_args(argv)
-    if LOOPS.exists() and not a.force:
-        print(f"{LOOPS} exists; use --force to rebuild", file=sys.stderr)
+    data = load()
+    if data["items"] and not a.force:
+        print(f"{LOOPS} already has items; use --force to add the followups cards anyway", file=sys.stderr)
         return 1
-    data = {"meta": {"version": 1, "last_pull": None}, "items": {}}
     for it in migrate_followups(Path(a.migrate).read_text()):
-        data["items"][it["id"]] = it
-    LOOPS.parent.mkdir(parents=True, exist_ok=True)
-    save(data, LOOPS)
-    print(f"wrote {len(data['items'])} items to {LOOPS}")
+        data["items"].setdefault(it["id"], it)
+    save(data)
+    print(f"{len(data['items'])} items in {LOOPS}")
     return 0
 
 

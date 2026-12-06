@@ -29,7 +29,9 @@ def test_normalise_loops_keeps_owner_rows_and_maps_fields():
     for r, g in zip(mine, got):
         assert g == {"id": r["loop_id"] or "AT-" + r["id"], "kind": "loop", "source": "dashboard",
                      "title": r["title"], "status": r["status"], "raised": (r["raised_at"] or "")[:10] or None,
-                     "link": r["airtable"]["url"], "about": r["note"] or "", "watch": None}
+                     "link": r["airtable"]["url"], "about": r["note"] or "", "watch": None,
+                     "slack": (r.get("source") or {}).get("url") if (r.get("source") or {}).get("kind") == "slack" else None,
+                     "closed_on": r.get("closed_at")}
 
 
 def test_normalise_watches_keeps_owner_rows_and_maps_fields():
@@ -40,7 +42,7 @@ def test_normalise_watches_keeps_owner_rows_and_maps_fields():
     assert len(got) == len(mine) > 0
     for w, g in zip(mine, got):
         assert g == {"id": w["watch_id"], "kind": "watch", "source": "dashboard", "title": w["decision"],
-                     "status": w["status"], "raised": None, "link": w["thread_link"],
+                     "status": w["status"], "raised": None, "link": None, "slack": w["thread_link"], "closed_on": w.get("closed_at"),
                      "about": w["next_step"] or "", "watch": w["watch_id"]}
 
 
@@ -87,7 +89,7 @@ def seeded(tmp_path):
     d = loops.load(p)
     loops.add_manual(d, "Keep me", "2026-12-08", False, "a", "h", "c", __import__("datetime").datetime(2026, 12, 4, 9))
     loops.save(d, p)
-    return p, json.loads(p.read_text())["items"]
+    return p, loops.load(p)["items"]
 
 
 def ok_fetch():
@@ -98,7 +100,7 @@ def ok_fetch():
 def test_run_success(tmp_path):
     p, _ = seeded(tmp_path)
     assert pull.run(p, fetcher=ok_fetch, now=NOW) == 0
-    d = json.loads(p.read_text())
+    d = loops.load(p)
     lp = d["meta"]["last_pull"]
     assert lp["ok"] is True and lp["at"] == NOW and lp["reason"] == ""
     assert lp["loops"] == len(pull.normalise_loops(sample("open-loops")))
@@ -117,7 +119,7 @@ def test_run_success(tmp_path):
 def test_run_bad_response_keeps_items(tmp_path, result, reason):
     p, before = seeded(tmp_path)
     assert pull.run(p, fetcher=lambda: result, now=NOW) == 1
-    d = json.loads(p.read_text())
+    d = loops.load(p)
     assert d["items"] == before
     assert d["meta"]["last_pull"] == {"at": NOW, "ok": False, "reason": reason}
 
@@ -193,7 +195,7 @@ def test_cdp_fetch_all_reads_both_routes_get_only(monkeypatch):
 def run_with_fake(tmp_path):
     p, before = seeded(tmp_path)
     code = pull.run(p, now=NOW)        # default fetcher: cdp_fetch_all
-    d = json.loads(p.read_text())
+    d = loops.load(p)
     assert code == 1 and d["items"] == before and d["meta"]["last_pull"]["ok"] is False
     return d["meta"]["last_pull"]["reason"]
 
@@ -238,10 +240,9 @@ def test_dry_run_leaves_file_bytes_unchanged(tmp_path, capsys):
     for it in loops.migrate_followups((Path(__file__).parent / "fixtures" / "followups.txt").read_text()):
         d["items"][it["id"]] = it
     loops.save(d, p)
-    before = p.read_bytes()
+    before = loops.load(p)
     assert pull.main(["--dry-run", "--from-samples", str(SAMPLES), "--loops", str(p)]) == 0
-    assert p.read_bytes() == before
-    assert [x.name for x in tmp_path.iterdir()] == ["loops.json"]
+    assert loops.load(p) == before
     out = capsys.readouterr().out
     for word in ("added", "updated", "closed", "reopened"):
         assert re.search(rf"^{word}: \d+", out, re.M)
@@ -256,3 +257,40 @@ def test_dry_run_report_categories():
     report = pull.diff(mid, loops.merge(mid, [dict(rows[0], title="b"), dict(rows[0], id="LOOP-1700000000002-SYN2")], NOW))
     assert report == {"added": [], "updated": ["LOOP-1700000000001-SYN1"], "closed": [],
                       "reopened": ["LOOP-1700000000002-SYN2"]}
+
+
+def test_run_records_new_and_closed(tmp_path):
+    from app import loops, pull
+    path = tmp_path / "loops.json"
+    d = {"meta": {"version": 1, "last_pull": None}, "items": {}}
+    d["items"]["LOOP-1700000000009-OLD9"] = dict(loops._blank("LOOP-1700000000009-OLD9", "loop", "dashboard", "x"), title="old")
+    loops.save(d, path)
+    body = {"loops": [{"id": "rec1", "loop_id": "LOOP-1700000000001-NEW1", "title": "fresh", "owner": "kavin", "status": "open"}]}
+    fake = lambda: {pull.ROUTES[0]: (200, "basic", json.dumps(body)), pull.ROUTES[1]: (200, "basic", json.dumps({"watches": []}))}
+    assert pull.run(path, fetcher=fake, now="2026-12-05T09:00:00+05:30") == 0
+    lp = loops.load(path)["meta"]["last_pull"]
+    assert lp["new"] == [{"id": "LOOP-1700000000001-NEW1", "kind": "loop", "title": "fresh"}]
+    assert lp["closed"] == ["LOOP-1700000000009-OLD9"]
+
+
+def test_pull_waits_for_a_page_save_and_keeps_its_edit(tmp_path):
+    import threading
+    import time
+    from app import loops, pull
+    path = tmp_path / "loops.json"
+    d = {"meta": {"version": 1, "last_pull": None}, "items": {}}
+    d["items"]["LOOP-1700000000001-NEW1"] = dict(loops._blank("LOOP-1700000000001-NEW1", "loop", "dashboard", "x"), title="t")
+    loops.save(d, path)
+    body = {"loops": [{"id": "rec1", "loop_id": "LOOP-1700000000001-NEW1", "title": "fresh", "owner": "kavin", "status": "open"}]}
+    fake = lambda: {pull.ROUTES[0]: (200, "basic", json.dumps(body)), pull.ROUTES[1]: (200, "basic", json.dumps({"watches": []}))}
+    with loops.locked(path):  # the page, half-way through a save
+        t = threading.Thread(target=pull.run, args=(path,), kwargs={"fetcher": fake})
+        t.start()
+        time.sleep(0.3)
+        assert t.is_alive()  # the pull is waiting, not writing
+        page = loops.load(path)
+        page["items"]["LOOP-1700000000001-NEW1"]["close_msg"] = "my reply"
+        loops.save(page, path)
+    t.join(5)
+    it = loops.load(path)["items"]["LOOP-1700000000001-NEW1"]
+    assert it["close_msg"] == "my reply" and it["title"] == "fresh"  # both changes kept

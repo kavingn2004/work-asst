@@ -1,8 +1,8 @@
 [Unit]
-Description=work asst pull every 15 minutes
+Description=work asst pull (dashboard + Slack replies) every hour
 
 [Timer]
-OnCalendar=*:0/15
+OnCalendar=hourly
 Persistent=true
 
 [Install]
