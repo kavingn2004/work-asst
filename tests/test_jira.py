@@ -39,7 +39,8 @@ def test_fetch_pages_and_normalises(monkeypatch):
     got = jira.fetch(ENV)
     assert [g["key"] for g in got] == ["BHA-459", "BHA-460"] and len(calls) == 2
     assert got[0] == {"key": "BHA-459", "summary": "Wiring diagram", "status": "In Progress", "category": "indeterminate",
-                      "priority": "Medium", "type": "Task", "project": "BHA", "project_name": "VFARM", "labels": [], "parent": None, "due": "2026-12-06",
+                      "priority": "Medium", "type": "Task", "project": "BHA", "project_name": "VFARM", "labels": [], "parent": None, "types": [],
+                      "steps": {"repo": None, "done": None, "git": None}, "in_order": True, "due": "2026-12-06",
                       "created": "2026-12-03T10:00:00.000+0530", "updated": "2026-12-04T20:00:00.000+0530", "resolved": None,
                       "url": "https://example.atlassian.net/browse/BHA-459"}
     assert calls[0].get_method() == "GET" and "nextPageToken=p2" in calls[1].full_url

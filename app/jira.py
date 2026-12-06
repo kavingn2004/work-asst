@@ -10,6 +10,7 @@ Run by the hourly timer, or by hand:  python3 -m app.jira
 import base64
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.parse
@@ -23,7 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 ENV = Path(os.environ.get("WA_ENV", ROOT / ".env"))
 JIRA = None  # the database file (None: data/work.db)
 JQL = "assignee = currentUser() ORDER BY updated DESC"
-FIELDS = "summary,status,priority,duedate,created,updated,project,issuetype,resolutiondate,labels,parent"
+FIELDS = "summary,status,priority,duedate,created,updated,project,issuetype,resolutiondate,labels,parent,comment"
 
 
 class JiraError(Exception):
@@ -73,6 +74,37 @@ def login_status(path=ENV):
             "token_set": bool(e.get("JIRA_TOKEN"))}
 
 
+# Task kinds (one is required as a label) and the three comments every non-physical task needs, in this order.
+TYPES = ("implementation", "plan", "documentation", "review", "reporting", "fixing", "physical")
+STEPS = {
+    "repo": re.compile(r"\brepo\b.{0,40}\b(branch|brach)\b|\b(branch|brach)\b.{0,40}\brepo\b", re.I | re.S),
+    "done": re.compile(r"\bwhat\s*(have|has|got|was|is|i)?\s*(been\s*)?(done|moved)\b|\bwork\s+done\b|^\W*done\s*:", re.I | re.M),
+    "git": re.compile(r"\bcommit\s*:.*\b(branch|pr)\s*:|\b(branch|pr)\s*:.*\bcommit\s*:|github\.com/\S+/commit/", re.I | re.S),
+}
+
+
+def _flat(node):
+    """Plain text of Jira rich text (enough to spot the three comment kinds)."""
+    if isinstance(node, dict):
+        if node.get("type") == "text":
+            return node.get("text", "")
+        sep = "\n" if node.get("type") in ("paragraph", "heading", "listItem", "codeBlock", "hardBreak") else ""
+        return "".join(_flat(c) for c in node.get("content") or []) + sep
+    return node if isinstance(node, str) else ""
+
+
+def checks(comments):
+    """When each required comment first appears: {"repo": iso|None, "done": .., "git": ..} and whether they came in order."""
+    found = {k: None for k in STEPS}
+    for c in sorted(comments or [], key=lambda c: c.get("created") or ""):
+        text = _flat(c.get("body"))
+        for k, rx in STEPS.items():
+            if found[k] is None and rx.search(text):
+                found[k] = (c.get("created") or "")[:16]
+    times = [found[k] for k in STEPS if found[k]]
+    return found, times == sorted(times)
+
+
 def normalise(issue, site):
     f = issue.get("fields") or {}
     st = f.get("status") or {}
@@ -82,6 +114,8 @@ def normalise(issue, site):
             "priority": (f.get("priority") or {}).get("name"), "type": (f.get("issuetype") or {}).get("name"),
             "project": (f.get("project") or {}).get("key"), "project_name": (f.get("project") or {}).get("name"),
             "labels": f.get("labels") or [], "parent": ((f.get("parent") or {}).get("fields") or {}).get("summary"),
+            "types": [l for l in (f.get("labels") or []) if l.lower() in TYPES],
+            **dict(zip(("steps", "in_order"), checks((f.get("comment") or {}).get("comments")))),
             "due": f.get("duedate"),
             "created": f.get("created"), "updated": f.get("updated"), "resolved": f.get("resolutiondate"),
             "url": f"{site}/browse/{issue['key']}"}

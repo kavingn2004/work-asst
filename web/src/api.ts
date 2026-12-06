@@ -62,6 +62,9 @@ export interface JiraIssue {
   project_name?: string | null;
   labels?: string[];
   parent?: string | null;  // parent epic title
+  types?: string[];        // task-type labels (implementation, plan, …, physical)
+  steps?: { repo: string | null; done: string | null; git: string | null };  // when each required comment appeared
+  in_order?: boolean;
   due: string | null;
   created: string | null;
   updated: string | null;

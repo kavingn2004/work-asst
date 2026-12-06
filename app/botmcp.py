@@ -68,7 +68,7 @@ def t_list_jira(category="open", project="", limit=60):
             "new": lambda t: t["category"] == "new", "indeterminate": lambda t: t["category"] == "indeterminate"}
     if category not in test:
         raise ValueError(f"category must be one of {sorted(test)}")
-    out = [{k: t.get(k) for k in ("key", "summary", "status", "category", "due", "updated", "resolved", "parent", "labels", "url")}
+    out = [{k: t.get(k) for k in ("key", "summary", "status", "category", "due", "updated", "resolved", "parent", "labels", "types", "steps", "in_order", "url")}
            for t in issues if test[category](t) and (not project or project.lower() in f"{t['summary']} {t.get('parent') or ''}".lower())]
     return {"count": len(out), "issues": out[:int(limit)], "last_sync": jira.load()["meta"]["last_pull"]}
 
@@ -169,6 +169,19 @@ def t_propose_add_reminder(text, at, repeat="none", why=""):
 PROJECT_TAGS = {"VFARM": "vfarm", "VFARM EDGE": "vfarm-edge", "RAG": "rag", "CRM": "crm"}
 
 
+TASK_TYPES = ("Implementation", "Plan", "Documentation", "Review", "Reporting", "Fixing", "Physical")
+
+
+def typed(kind, labels):
+    """Add the task-type label (required). Any other type label is dropped so a task has exactly one."""
+    k = (kind or "").strip().capitalize()
+    if k == "Physcial":
+        k = "Physical"
+    if k not in TASK_TYPES:
+        raise ValueError(f"task type is required: one of {list(TASK_TYPES)}. Ask Kavin if it is not clear.")
+    return [l for l in labels if l.lower() not in jira.TYPES] + [k.lower()]
+
+
 def tagged(project, summary, labels):
     """'[TAG] - title' and the project label added; a tag already at the start of the title is replaced, not doubled."""
     tag = (project or "").strip().upper().replace("_", " ").replace("-", " ")
@@ -183,9 +196,10 @@ def tagged(project, summary, labels):
     return tag, f"[{tag}] - {title}", [PROJECT_TAGS[tag]] + labels
 
 
-def t_propose_create_jira(summary, project, description="", due="", assignee="me", labels=None, parent="", status="", why=""):
-    """Checks everything now (project tag, dates, person, parent); the task is created only when the owner presses Apply."""
+def t_propose_create_jira(summary, project, type, description="", due="", assignee="me", labels=None, parent="", status="", why=""):
+    """Checks everything now (project tag, task type, dates, person, parent); created only when the owner presses Apply."""
     tag, summary, labels = tagged(project, summary, labels)
+    labels = typed(type, labels)
     if due:
         loops._check_due(due)
     if (assignee or "me").strip().lower() in ("me", "kavin", "myself", ""):
@@ -197,17 +211,38 @@ def t_propose_create_jira(summary, project, description="", due="", assignee="me
         person = hits[0]
     if parent:
         parent = sources._key(parent)
-    return _propose("create_jira", {"project": "BHA", "tag": tag, "summary": summary, "description": description or "", "due": due or None,
+    return _propose("create_jira", {"project": "BHA", "tag": tag, "type": labels[-1], "summary": summary, "description": description or "", "due": due or None,
                                     "assignee_id": person["account_id"], "assignee": person["name"],
                                     "labels": labels, "parent": parent or None, "status": status or None}, why)
 
 
-def t_propose_tag_jira(key, project, why=""):
-    """Give an existing task its project tag: '[TAG] - title' and the project label. Applied only on Apply."""
+def t_propose_tag_jira(key, project="", type="", why=""):
+    """Give an existing task its project tag ('[TAG] - title' + label) and/or its task-type label. Applied only on Apply."""
     key = sources._key(key)
     cur = sources.jira_issue(key)
-    tag, summary, labels = tagged(project, cur["summary"], [])
+    summary, labels, tag = None, [], None
+    if project:
+        tag, summary, labels = tagged(project, cur["summary"], [])
+    if type:
+        labels = typed(type, labels)
+    if not labels:
+        raise ValueError("give a project and/or a type")
     return _propose("edit_jira", {"key": key, "from": cur["summary"], "summary": summary, "add_labels": labels, "tag": tag}, why)
+
+
+COMMENT_KINDS = {"repo": "Repo & branch", "done": "What have done", "git": "Git detail"}
+
+
+def t_propose_jira_comment(key, kind, text, why=""):
+    """Queue one of the three required comments (repo, done, git) for a task; posted only on Apply."""
+    key = sources._key(key)
+    if kind not in COMMENT_KINDS:
+        raise ValueError(f"kind: one of {list(COMMENT_KINDS)}")
+    if not jira.STEPS[kind].search(text or ""):
+        raise ValueError(f"the {COMMENT_KINDS[kind]} comment must be recognisable: " +
+                         {"repo": "include 'Repo & Brach: <repo> / <branch>'", "done": "start with 'What have done:'",
+                          "git": "include 'branch:', 'commit:' and 'PR:' lines"}[kind])
+    return _propose("comment_jira", {"key": key, "kind": kind, "text": text.strip()}, why)
 
 
 def t_propose_mark_done(id, why=""):
@@ -265,12 +300,15 @@ TOOLS = {
     "jira_search": (sources.jira_search, "Read any Jira tasks by JQL, e.g. 'assignee = \"Madhan\" AND statusCategory != Done' or 'project = BHA AND duedate <= 7d'. Read only.",
                     {"jql": S, "limit": I}, ["jql"]),
     "jira_find_user": (sources.jira_find_user, "Find Jira people by name (to assign a task).", {"query": S}, ["query"]),
-    "propose_create_jira": (t_propose_create_jira, "Queue creating a Jira task in project BHA. project (REQUIRED): VFARM, VFARM EDGE, RAG or CRM; it becomes the [TAG] at the start of the title and a label. If the project is not clear, ask Kavin first. assignee: 'me' or a person's name. due: YYYY-MM-DD. labels: list. parent: an epic or parent key. status: optional status to move it to right after creating (e.g. In Progress). Created only when the owner presses Apply.",
-                            {"summary": S, "project": {"type": "string", "enum": list(PROJECT_TAGS)}, "description": S, "due": S, "assignee": S,
+    "propose_create_jira": (t_propose_create_jira, "Queue creating a Jira task in project BHA. project (REQUIRED): VFARM, VFARM EDGE, RAG or CRM; it becomes the [TAG] at the start of the title and a label. type (REQUIRED): Implementation, Plan, Documentation, Review, Reporting, Fixing or Physical; added as a label. If project or type is not clear, ask Kavin first. assignee: 'me' or a person's name. due: YYYY-MM-DD. labels: list. parent: an epic or parent key. status: optional status to move it to right after creating (e.g. In Progress). Created only when the owner presses Apply.",
+                            {"summary": S, "project": {"type": "string", "enum": list(PROJECT_TAGS)}, "type": {"type": "string", "enum": list(TASK_TYPES)},
+                             "description": S, "due": S, "assignee": S,
                              "labels": {"type": "array", "items": S}, "parent": S, "status": S, "why": S},
-                            ["summary", "project"]),
-    "propose_tag_jira": (t_propose_tag_jira, "Queue giving an existing Jira task its project tag: title becomes '[TAG] - title' and the project label is added. project: VFARM, VFARM EDGE, RAG or CRM.",
-                         {"key": S, "project": {"type": "string", "enum": list(PROJECT_TAGS)}, "why": S}, ["key", "project"]),
+                            ["summary", "project", "type"]),
+    "propose_tag_jira": (t_propose_tag_jira, "Queue tagging an existing Jira task: project (title '[TAG] - title' + label) and/or type label (Implementation, Plan, Documentation, Review, Reporting, Fixing, Physical).",
+                         {"key": S, "project": {"type": "string", "enum": list(PROJECT_TAGS)}, "type": {"type": "string", "enum": list(TASK_TYPES)}, "why": S}, ["key"]),
+    "propose_jira_comment": (t_propose_jira_comment, "Queue one of the three required Jira comments, in order: kind 'repo' = 'Repo & Brach: <repo> / <branch>' when work starts; 'done' = 'What have done:' and the work; 'git' = git detail lines 'branch: <url>', 'commit: <url>', 'PR: <url>', 'PR merged: <yes/no>'. Not needed for Physical tasks. Posted only on Apply.",
+                             {"key": S, "kind": {"type": "string", "enum": list(COMMENT_KINDS)}, "text": S, "why": S}, ["key", "kind", "text"]),
     "propose_mark_done": (t_propose_mark_done, "Queue marking a loop or watch Done in work asst (not on the dashboard).", {"id": S, "why": S}, ["id"]),
     "propose_update_project": (t_propose_update_project, "Queue new summary text for a project. fields: any of about, done, working, todo, blockers.",
                                {"name": S, "fields": O, "why": S}, ["name", "fields"]),

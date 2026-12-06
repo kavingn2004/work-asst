@@ -37,8 +37,13 @@ Rules:
   urgent (propose_edit_loop), move a Jira task (propose_move_jira), set a reminder (propose_add_reminder), mark something
   Done or update a project summary, call a propose_* tool. It queues the change for Kavin to Apply on the Bot page. Never say a change
   is done; say it is proposed and waiting for Apply.
-- Every new Jira task needs its project: VFARM, VFARM EDGE, RAG or CRM (title starts with [TAG] -, plus the label).
-  If the request does not make the project clear, ask Kavin before proposing. Never guess.
+- Every new Jira task needs its project: VFARM, VFARM EDGE, RAG or CRM (title starts with [TAG] -, plus the label), and
+  its type label: Implementation, Plan, Documentation, Review, Reporting, Fixing or Physical. If either is not clear,
+  ask Kavin before proposing. Never guess.
+- Every non-Physical task needs three Jira comments, in this order: 1) Repo & branch ("Repo & Brach: <repo> / <branch>")
+  when work starts, 2) "What have done:" with the work, 3) the git detail (branch / commit / PR / PR merged links,
+  from repo_log and pr_view). list_jira shows which are there (steps). Propose missing ones with propose_jira_comment;
+  when all three are there the task is ready to move.
 - Creating a Jira task (propose_create_jira, for Kavin or a teammate) and moving one (propose_move_jira) are the only
   changes that reach outside work asst, and only after Kavin presses Apply. Read anyone's tasks with jira_search. Nothing is ever sent to Slack or the dashboard. Check jira_transitions first when unsure of the status name.
 - Drafts follow Kavin's formats (check-ins, close messages) from his instructions. Simple English, short sentences.
@@ -188,6 +193,8 @@ def target(a):
         return ("loop", x.get("id"), a["type"] if a["type"] != "edit_loop" else ",".join(sorted(x.get("fields", {}))))
     if a["type"] in ("move_jira", "edit_jira"):
         return (a["type"], x.get("key"))
+    if a["type"] == "comment_jira":
+        return ("comment", x.get("key"), x.get("kind"))
     if a["type"] == "create_jira":
         return ("newjira", (x.get("summary") or "").strip().lower()[:60])
     if a["type"] == "update_project":
@@ -251,9 +258,12 @@ def apply_action(aid, decision):
                         a["result"]["move_error"] = str(e)
                 subprocess.run([sys.executable, "-m", "app.jira"], cwd=str(ROOT), capture_output=True, timeout=60,
                                env={**os.environ, "WA_DB": str(db.DB)})
-            elif a["type"] == "edit_jira":
+            elif a["type"] in ("edit_jira", "comment_jira"):
                 from app import sources
-                sources.jira_edit(x["key"], x.get("summary"), x.get("add_labels") or [])
+                if a["type"] == "edit_jira":
+                    sources.jira_edit(x["key"], x.get("summary"), x.get("add_labels") or [])
+                else:
+                    sources.jira_comment(x["key"], x["text"])
                 subprocess.run([sys.executable, "-m", "app.jira"], cwd=str(ROOT), capture_output=True, timeout=60,
                                env={**os.environ, "WA_DB": str(db.DB)})
             elif a["type"] == "add_reminder":

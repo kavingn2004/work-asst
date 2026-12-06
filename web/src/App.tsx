@@ -400,7 +400,29 @@ function projectOfText(text: string): string {
   return "Other";
 }
 
-const TCHIPS: [string, string][] = [["open", "Open"], ["new", "To Do"], ["indeterminate", "In Progress"], ["late", "Past due"], ["done", "Done"], ["all", "All"]];
+// The three Jira comments every non-physical task needs, in order; all three = ready to move.
+const STEP_LABEL: [keyof NonNullable<JiraIssue["steps"]>, string][] = [["repo", "Repo & branch"], ["done", "What have done"], ["git", "Git detail"]];
+const isPhysical = (t: JiraIssue) => (t.types ?? []).includes("physical");
+const stepsDone = (t: JiraIssue) => STEP_LABEL.filter(([k]) => t.steps?.[k]).length;
+const readyToMove = (t: JiraIssue) => t.category !== "done" && !isPhysical(t) && stepsDone(t) === 3;
+
+function Steps({ t }: { t: JiraIssue }) {
+  if (t.category === "done") return null;
+  if (isPhysical(t)) return <div className="steps-row"><span className="step na">Physical task: no comments needed</span></div>;
+  return (
+    <div className="steps-row">
+      {STEP_LABEL.map(([k, label], i) => (
+        <span key={k} className={`step${t.steps?.[k] ? " ok" : ""}`} title={t.steps?.[k] ? `comment from ${t.steps[k]}` : "comment missing"}>
+          {t.steps?.[k] ? "✓" : i + 1} {label}</span>
+      ))}
+      {readyToMove(t) ? <span className="step ready">Ready to move{t.in_order ? "" : " · comments out of order"}</span>
+        : <span className="step-n">{stepsDone(t)} of 3</span>}
+      {!(t.types ?? []).length && <span className="step warn">no type label</span>}
+    </div>
+  );
+}
+
+const TCHIPS: [string, string][] = [["open", "Open"], ["new", "To Do"], ["indeterminate", "In Progress"], ["ready", "Ready to move"], ["late", "Past due"], ["done", "Done"], ["all", "All"]];
 
 function Tasks({ st, act }: { st: State; act: Act }) {
   const param = () => query("s") ?? "open";
@@ -418,7 +440,7 @@ function Tasks({ st, act }: { st: State; act: Act }) {
   const late = (t: JiraIssue) => t.category !== "done" && !!t.due && t.due < st.today;
   const test: Record<string, (t: JiraIssue) => boolean> = {
     open: (t) => t.category !== "done", new: (t) => t.category === "new", indeterminate: (t) => t.category === "indeterminate",
-    late, done: (t) => t.category === "done", all: () => true,
+    late, done: (t) => t.category === "done", all: () => true, ready: readyToMove,
   };
   const ql = q.trim().toLowerCase();
   const shown = all.filter((t) => (test[chip] ?? test.open)(t) && (!ql || `${t.key} ${t.summary} ${t.status}`.toLowerCase().includes(ql)));
@@ -474,13 +496,15 @@ function Tasks({ st, act }: { st: State; act: Act }) {
             <div className="ttl">
               <div className="row tight"><span className="pill">{t.status}</span><span className="sid">{t.key}</span>
                 {proj === "All" && <span className="tag">{projectOf(t) === "Other" ? t.project_name || t.project : projectOf(t)}</span>}
-                {t.type && <span className="tag">{t.type}</span>}{t.priority && <span className="tag">{t.priority}</span>}</div>
+                {(t.types ?? []).map((x) => <span key={x} className="tag kind">{x}</span>)}
+                {t.priority && <span className="tag">{t.priority}</span>}</div>
               <h2>{t.summary}</h2>
               <div className="stamps">
                 {t.due && <span className={late(t) ? "closed-at" : ""}><Icon name="calendar" size={12} /> Due {fmtDue(t.due)}{late(t) ? " · past due" : ""}</span>}
                 {t.updated && <span>Updated {fmtTime(t.updated)}</span>}
                 {t.resolved && <span className="closed-at"><Icon name="closed" size={12} /> Done {fmtTime(t.resolved)}</span>}
               </div>
+              <Steps t={t} />
             </div>
             <div className="row"><JiraAttach k={t.key} />
               <a className="btn" href={t.url} target="_blank" rel="noopener noreferrer"><Icon name="external" size={14} /> Open in Jira</a></div>

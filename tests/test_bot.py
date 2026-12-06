@@ -135,4 +135,16 @@ def test_project_tag_is_required_and_normalised():
     with pytest.raises(ValueError):
         botmcp.tagged("", "Send PCB PDFs", None)                    # no project: refused, never guessed
     with pytest.raises(ValueError):
-        botmcp.t_propose_create_jira("Send PCB PDFs", "")
+        botmcp.t_propose_create_jira("Send PCB PDFs", "", "Implementation")
+
+
+def test_task_type_required_and_comment_kinds():
+    assert botmcp.typed("implementation", ["vfarm-edge", "plan"]) == ["vfarm-edge", "implementation"]   # one type only
+    assert botmcp.typed("Physcial", []) == ["physical"]
+    with pytest.raises(ValueError):
+        botmcp.typed("", [])
+    botmcp.SID = "s5"
+    with pytest.raises(ValueError):
+        botmcp.t_propose_jira_comment("BHA-463", "repo", "started the work")       # not recognisable as Repo & branch
+    aid = botmcp.t_propose_jira_comment("BHA-463", "repo", "Repo & Brach: vfarm-edge / feature_pcb_build")["proposed"]
+    assert db.get_doc("action", aid)[0]["args"]["kind"] == "repo"

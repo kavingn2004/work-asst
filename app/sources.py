@@ -237,6 +237,11 @@ def jira_edit(key, summary=None, add_labels=(), opener=urllib.request.urlopen):
     _jira(f"issue/{_key(key)}", body, opener, method="PUT")
 
 
+def jira_comment(key, text, opener=urllib.request.urlopen):
+    """Post one comment. Called only from an applied proposal."""
+    _jira(f"issue/{_key(key)}/comment", {"body": adf_doc(text)}, opener)
+
+
 def jira_issue(key, opener=urllib.request.urlopen):
     key = _key(key)
     q = urllib.parse.urlencode({"fields": "summary,status,description,comment,duedate,parent,labels,created,updated,resolutiondate,assignee,attachment"})
