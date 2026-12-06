@@ -37,6 +37,8 @@ Rules:
   urgent (propose_edit_loop), move a Jira task (propose_move_jira), set a reminder (propose_add_reminder), mark something
   Done or update a project summary, call a propose_* tool. It queues the change for Kavin to Apply on the Bot page. Never say a change
   is done; say it is proposed and waiting for Apply.
+- Every new Jira task needs its project: VFARM, VFARM EDGE, RAG or CRM (title starts with [TAG] -, plus the label).
+  If the request does not make the project clear, ask Kavin before proposing. Never guess.
 - Creating a Jira task (propose_create_jira, for Kavin or a teammate) and moving one (propose_move_jira) are the only
   changes that reach outside work asst, and only after Kavin presses Apply. Read anyone's tasks with jira_search. Nothing is ever sent to Slack or the dashboard. Check jira_transitions first when unsure of the status name.
 - Drafts follow Kavin's formats (check-ins, close messages) from his instructions. Simple English, short sentences.
@@ -184,8 +186,8 @@ def target(a):
         return ("draft", x.get("tab"), (x.get("body") or "").strip()[:80])
     if a["type"] in ("set_close_msg", "set_due", "mark_done", "edit_loop"):
         return ("loop", x.get("id"), a["type"] if a["type"] != "edit_loop" else ",".join(sorted(x.get("fields", {}))))
-    if a["type"] == "move_jira":
-        return ("jira", x.get("key"))
+    if a["type"] in ("move_jira", "edit_jira"):
+        return (a["type"], x.get("key"))
     if a["type"] == "create_jira":
         return ("newjira", (x.get("summary") or "").strip().lower()[:60])
     if a["type"] == "update_project":
@@ -247,6 +249,11 @@ def apply_action(aid, decision):
                         a["result"]["moved_to"] = x["status"]
                     except ValueError as e:  # created; only the move failed: say so on the card
                         a["result"]["move_error"] = str(e)
+                subprocess.run([sys.executable, "-m", "app.jira"], cwd=str(ROOT), capture_output=True, timeout=60,
+                               env={**os.environ, "WA_DB": str(db.DB)})
+            elif a["type"] == "edit_jira":
+                from app import sources
+                sources.jira_edit(x["key"], x.get("summary"), x.get("add_labels") or [])
                 subprocess.run([sys.executable, "-m", "app.jira"], cwd=str(ROOT), capture_output=True, timeout=60,
                                env={**os.environ, "WA_DB": str(db.DB)})
             elif a["type"] == "add_reminder":

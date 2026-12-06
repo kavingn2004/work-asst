@@ -128,8 +128,8 @@ def _key(key):
     return key
 
 
-def _jira(path, body=None, opener=urllib.request.urlopen):
-    """One Jira REST call with the saved login. GET unless a body is given (then POST)."""
+def _jira(path, body=None, opener=urllib.request.urlopen, method=None):
+    """One Jira REST call with the saved login. GET unless a body is given (then POST, or `method`, e.g. PUT)."""
     env = jira.read_env()
     if not env.get("JIRA_TOKEN"):
         raise ValueError("Jira is not connected (no key saved)")
@@ -137,7 +137,7 @@ def _jira(path, body=None, opener=urllib.request.urlopen):
     req = urllib.request.Request(f"{env['JIRA_SITE'].rstrip('/')}/rest/api/3/{path}",
                                  data=json.dumps(body).encode() if body is not None else None,
                                  headers={"Authorization": f"Basic {auth}", "Accept": "application/json",
-                                          "Content-Type": "application/json"}, method="POST" if body is not None else "GET")
+                                          "Content-Type": "application/json"}, method=method or ("POST" if body is not None else "GET"))
     with opener(req, timeout=20) as r:
         raw = r.read()
     return json.loads(raw) if raw else {}
@@ -223,6 +223,18 @@ def jira_create(project, summary, description="", due=None, assignee_id=None, la
     if parent:
         fields["parent"] = {"key": _key(parent)}
     return _jira("issue", {"fields": fields}, opener)["key"]
+
+
+def jira_edit(key, summary=None, add_labels=(), opener=urllib.request.urlopen):
+    """Change a task's title and/or add labels. Called only from an applied proposal."""
+    body = {}
+    if summary:
+        body["fields"] = {"summary": summary.strip()[:250]}
+    if add_labels:
+        body["update"] = {"labels": [{"add": l} for l in add_labels]}
+    if not body:
+        raise ValueError("nothing to change")
+    _jira(f"issue/{_key(key)}", body, opener, method="PUT")
 
 
 def jira_issue(key, opener=urllib.request.urlopen):

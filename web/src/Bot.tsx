@@ -9,7 +9,7 @@ interface Chat { id: string; title: string; updated: string; messages: Msg[]; ac
 interface ChatRow { id: string; title: string; updated: string }
 
 const LABEL: Record<string, string> = {
-  add_draft: "Add draft", edit_loop: "Edit loop", move_jira: "Move Jira task", create_jira: "Create Jira task", add_reminder: "Add reminder", set_close_msg: "Set close msg", set_due: "Set due date", mark_done: "Mark Done", update_project: "Update project summary",
+  add_draft: "Add draft", edit_loop: "Edit loop", move_jira: "Move Jira task", create_jira: "Create Jira task", edit_jira: "Tag Jira task", add_reminder: "Add reminder", set_close_msg: "Set close msg", set_due: "Set due date", mark_done: "Mark Done", update_project: "Update project summary",
 };
 const IDEAS = ["What's overdue today and what do I need to close it?", "Write my BHA evening check-in for today",
   "What is blocking VFARM EDGE?", "Draft a close msg for 6K79"];
@@ -82,7 +82,8 @@ function ActionCard({ a, done }: { a: Action; done: () => void }) {
   const preview = a.type === "add_draft" ? `${x.tab.toUpperCase()} tab · ${x.title}\n\n${x.body}`
     : a.type === "set_close_msg" ? `${x.id}\n\n${x.text}` : a.type === "set_due" ? `${x.id} → ${x.due ?? "no due date"}`
     : a.type === "move_jira" ? `${x.key}: ${x.from ?? "now"} → ${x.to}\n\nThis changes the task in Jira when you press Apply.`
-    : a.type === "create_jira" ? `${x.project} · ${x.summary}\nAssignee: ${x.assignee}${x.due ? ` · Due: ${x.due}` : ""}${x.status ? ` · then move to ${x.status}` : ""}${x.parent ? ` · Parent: ${x.parent}` : ""}${(x.labels ?? []).length ? ` · Labels: ${x.labels.join(", ")}` : ""}\n\n${x.description || "(no description)"}\n\nThis creates the task in Jira when you press Apply.`
+    : a.type === "create_jira" ? `${x.project} · Project tag: ${x.tag ?? "—"}\n${x.summary}\nAssignee: ${x.assignee}${x.due ? ` · Due: ${x.due}` : ""}${x.status ? ` · then move to ${x.status}` : ""}${x.parent ? ` · Parent: ${x.parent}` : ""}${(x.labels ?? []).length ? ` · Labels: ${x.labels.join(", ")}` : ""}\n\n${x.description || "(no description)"}\n\nThis creates the task in Jira when you press Apply.`
+    : a.type === "edit_jira" ? `${x.key}\nFrom: ${x.from}\nTo:   ${x.summary}\nAdd label: ${(x.add_labels ?? []).join(", ")}\n\nThis changes the task in Jira when you press Apply.`
     : a.type === "add_reminder" ? `🔔 ${x.text}\n${x.at.replace("T", " ")}${x.repeat === "weekdays" ? " · every weekday" : ""}`
     : a.type === "mark_done" ? x.id
     : a.type === "edit_loop" ? `${x.id}\n\n${Object.entries(x.fields).map(([k, v]) => `${({ how_to_close: "How to close", about: "About", close_msg: "Close msg", due: "Due", urgent: "Urgent" } as Record<string, string>)[k] ?? k}: ${v}`).join("\n\n")}` : `${x.name}\n\n${Object.entries(x.fields).map(([k, v]) => `${k}: ${v}`).join("\n\n")}`;

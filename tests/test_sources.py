@@ -81,3 +81,14 @@ def test_jira_create_builds_fields(monkeypatch):
     assert f["parent"] == {"key": "BHA-441"} and f["labels"] == ["pcb"] and len(f["description"]["content"]) == 3
     with pytest.raises(ValueError):
         sources.jira_create("BHA", "  ", opener=opener)
+
+
+def test_jira_edit_puts_summary_and_labels(monkeypatch):
+    monkeypatch.setattr(sources.jira, "read_env", lambda: {"JIRA_SITE": "https://x.atlassian.net", "JIRA_EMAIL": "a@b.c", "JIRA_TOKEN": "t"})
+    sent = []
+    def opener(req, timeout):
+        sent.append((req.get_method(), req.full_url, json.loads(req.data)))
+        return io.BytesIO(b"")
+    sources.jira_edit("BHA-463", "[VFARM EDGE] - Send PDFs", ["vfarm-edge"], opener=opener)
+    assert sent[-1] == ("PUT", "https://x.atlassian.net/rest/api/3/issue/BHA-463",
+                        {"fields": {"summary": "[VFARM EDGE] - Send PDFs"}, "update": {"labels": [{"add": "vfarm-edge"}]}})

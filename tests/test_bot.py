@@ -126,3 +126,13 @@ def test_bot_reminder_proposal_applies():
     assert [(r["text"], r["at"]) for r in reminders.all_()] == [("Call Sanshiba about the quote", "2026-12-07T10:00")]
     with pytest.raises(ValueError):
         botmcp.t_propose_add_reminder("x", "tomorrow")
+
+
+def test_project_tag_is_required_and_normalised():
+    assert botmcp.tagged("VFARM EDGE", "Send PCB PDFs", ["pcb"]) == ("VFARM EDGE", "[VFARM EDGE] - Send PCB PDFs", ["vfarm-edge", "pcb"])
+    assert botmcp.tagged("vfarm-edge", "[VFARM] - Send PCB PDFs", ["vfarm"])[1:] == ("[VFARM EDGE] - Send PCB PDFs", ["vfarm-edge"])
+    assert botmcp.tagged("BHARAG", "Fix ledger", None)[1] == "[RAG] - Fix ledger"
+    with pytest.raises(ValueError):
+        botmcp.tagged("", "Send PCB PDFs", None)                    # no project: refused, never guessed
+    with pytest.raises(ValueError):
+        botmcp.t_propose_create_jira("Send PCB PDFs", "")
