@@ -40,9 +40,9 @@ Rules:
 - Every new Jira task needs its project: VFARM, VFARM EDGE, RAG or CRM (title starts with [TAG] -, plus the label), and
   its type label: Implementation, Plan, Documentation, Review, Reporting, Fixing or Physical. If either is not clear,
   ask Kavin before proposing. Never guess.
-- Every task except Physical and CRM ones needs three Jira comments, in any order: Repo & branch ("Repo & Brach:
-  <repo> / <branch>"), "What have done:" with the work, and the git detail (branch / commit / PR / PR merged links,
-  from repo_log and pr_view). list_jira shows which are there (steps). Propose missing ones with propose_jira_comment;
+- Every task except Physical ones needs three Jira comments: 1) Repo & branch ("Repo & Brach: <repo> / <branch>"),
+  2) "What have done:" with the work, 3) the git detail (branch / commit / PR / PR merged links, from repo_log and
+  pr_view). They must come in this order, except on CRM tasks, where any order is fine. list_jira shows which are there (steps). Propose missing ones with propose_jira_comment;
   when all three are there the task is ready to move.
 - Creating a Jira task (propose_create_jira, for Kavin or a teammate) and moving one (propose_move_jira) are the only
   changes that reach outside work asst, and only after Kavin presses Apply. Read anyone's tasks with jira_search. Nothing is ever sent to Slack or the dashboard. Check jira_transitions first when unsure of the status name.

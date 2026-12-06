@@ -307,7 +307,7 @@ TOOLS = {
                             ["summary", "project", "type"]),
     "propose_tag_jira": (t_propose_tag_jira, "Queue tagging an existing Jira task: project (title '[TAG] - title' + label) and/or type label (Implementation, Plan, Documentation, Review, Reporting, Fixing, Physical).",
                          {"key": S, "project": {"type": "string", "enum": list(PROJECT_TAGS)}, "type": {"type": "string", "enum": list(TASK_TYPES)}, "why": S}, ["key"]),
-    "propose_jira_comment": (t_propose_jira_comment, "Queue one of the three required Jira comments (any order): kind 'repo' = 'Repo & Brach: <repo> / <branch>'; 'done' = 'What have done:' and the work; 'git' = git detail lines 'branch: <url>', 'commit: <url>', 'PR: <url>', 'PR merged: <yes/no>'. Not needed for Physical or CRM tasks. Posted only on Apply.",
+    "propose_jira_comment": (t_propose_jira_comment, "Queue one of the three required Jira comments, in order 1 repo, 2 done, 3 git (any order on CRM tasks): kind 'repo' = 'Repo & Brach: <repo> / <branch>'; 'done' = 'What have done:' and the work; 'git' = git detail lines 'branch: <url>', 'commit: <url>', 'PR: <url>', 'PR merged: <yes/no>'. Not needed for Physical tasks. Posted only on Apply.",
                              {"key": S, "kind": {"type": "string", "enum": list(COMMENT_KINDS)}, "text": S, "why": S}, ["key", "kind", "text"]),
     "propose_mark_done": (t_propose_mark_done, "Queue marking a loop or watch Done in work asst (not on the dashboard).", {"id": S, "why": S}, ["id"]),
     "propose_update_project": (t_propose_update_project, "Queue new summary text for a project. fields: any of about, done, working, todo, blockers.",
