@@ -164,6 +164,24 @@ def t_propose_add_reminder(text, at, repeat="none", why=""):
     return _propose("add_reminder", {"text": text.strip()[:300], "at": at, "repeat": repeat}, why)
 
 
+def t_propose_create_jira(summary, description="", due="", assignee="me", labels=None, parent="", status="", why=""):
+    """Checks everything now (dates, person, parent); the task is created only when the owner presses Apply."""
+    if due:
+        loops._check_due(due)
+    if (assignee or "me").strip().lower() in ("me", "kavin", "myself", ""):
+        person = sources.jira_myself()
+    else:
+        hits = sources.jira_find_user(assignee)
+        if len(hits) != 1:
+            raise ValueError(f"assignee {assignee!r} matches {len(hits)} people: {[h['name'] for h in hits][:6]}; use the full name")
+        person = hits[0]
+    if parent:
+        parent = sources._key(parent)
+    return _propose("create_jira", {"project": "BHA", "summary": summary.strip(), "description": description or "", "due": due or None,
+                                    "assignee_id": person["account_id"], "assignee": person["name"],
+                                    "labels": list(labels or []), "parent": parent or None, "status": status or None}, why)
+
+
 def t_propose_mark_done(id, why=""):
     return _propose("mark_done", {"id": _find_item(loops.load(), id)}, why)
 
@@ -216,6 +234,12 @@ TOOLS = {
     "list_reminders": (t_list_reminders, "Kavin's own reminders (shown under the bell): text, at, repeat.", {"include_done": {"type": "boolean"}}),
     "propose_add_reminder": (t_propose_add_reminder, "Queue a reminder for the bell. at: YYYY-MM-DDTHH:MM local time (call `today` first for relative times like 'tomorrow 10am'). repeat: none or weekdays.",
                              {"text": S, "at": S, "repeat": S, "why": S}, ["text", "at"]),
+    "jira_search": (sources.jira_search, "Read any Jira tasks by JQL, e.g. 'assignee = \"Madhan\" AND statusCategory != Done' or 'project = BHA AND duedate <= 7d'. Read only.",
+                    {"jql": S, "limit": I}, ["jql"]),
+    "jira_find_user": (sources.jira_find_user, "Find Jira people by name (to assign a task).", {"query": S}, ["query"]),
+    "propose_create_jira": (t_propose_create_jira, "Queue creating a Jira task in project BHA. assignee: 'me' or a person's name. due: YYYY-MM-DD. labels: list. parent: an epic or parent key. status: optional status to move it to right after creating (e.g. In Progress). Created only when the owner presses Apply.",
+                            {"summary": S, "description": S, "due": S, "assignee": S, "labels": {"type": "array", "items": S}, "parent": S, "status": S, "why": S},
+                            ["summary"]),
     "propose_mark_done": (t_propose_mark_done, "Queue marking a loop or watch Done in work asst (not on the dashboard).", {"id": S, "why": S}, ["id"]),
     "propose_update_project": (t_propose_update_project, "Queue new summary text for a project. fields: any of about, done, working, todo, blockers.",
                                {"name": S, "fields": O, "why": S}, ["name", "fields"]),

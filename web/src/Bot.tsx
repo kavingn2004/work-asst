@@ -3,12 +3,13 @@ import { post, upload, type UploadedFile } from "./api";
 import { Icon } from "./icons";
 
 interface Msg { role: "user" | "bot"; text: string; at: string; steps?: string[]; actions?: string[]; error?: boolean; files?: UploadedFile[] }
-interface Action { id: string; type: string; args: Record<string, any>; why: string; status: "pending" | "applied" | "discarded" | "superseded" }
+interface Action { id: string; type: string; args: Record<string, any>; why: string; status: "pending" | "applied" | "discarded" | "superseded";
+  result?: { key?: string; moved_to?: string; move_error?: string } }
 interface Chat { id: string; title: string; updated: string; messages: Msg[]; actions: Record<string, Action>; running: boolean; live_steps: string[]; started: number | null }
 interface ChatRow { id: string; title: string; updated: string }
 
 const LABEL: Record<string, string> = {
-  add_draft: "Add draft", edit_loop: "Edit loop", move_jira: "Move Jira task", add_reminder: "Add reminder", set_close_msg: "Set close msg", set_due: "Set due date", mark_done: "Mark Done", update_project: "Update project summary",
+  add_draft: "Add draft", edit_loop: "Edit loop", move_jira: "Move Jira task", create_jira: "Create Jira task", add_reminder: "Add reminder", set_close_msg: "Set close msg", set_due: "Set due date", mark_done: "Mark Done", update_project: "Update project summary",
 };
 const IDEAS = ["What's overdue today and what do I need to close it?", "Write my BHA evening check-in for today",
   "What is blocking VFARM EDGE?", "Draft a close msg for 6K79"];
@@ -78,6 +79,7 @@ function ActionCard({ a, done }: { a: Action; done: () => void }) {
   const preview = a.type === "add_draft" ? `${x.tab.toUpperCase()} tab · ${x.title}\n\n${x.body}`
     : a.type === "set_close_msg" ? `${x.id}\n\n${x.text}` : a.type === "set_due" ? `${x.id} → ${x.due ?? "no due date"}`
     : a.type === "move_jira" ? `${x.key}: ${x.from ?? "now"} → ${x.to}\n\nThis changes the task in Jira when you press Apply.`
+    : a.type === "create_jira" ? `${x.project} · ${x.summary}\nAssignee: ${x.assignee}${x.due ? ` · Due: ${x.due}` : ""}${x.status ? ` · then move to ${x.status}` : ""}${x.parent ? ` · Parent: ${x.parent}` : ""}${(x.labels ?? []).length ? ` · Labels: ${x.labels.join(", ")}` : ""}\n\n${x.description || "(no description)"}\n\nThis creates the task in Jira when you press Apply.`
     : a.type === "add_reminder" ? `🔔 ${x.text}\n${x.at.replace("T", " ")}${x.repeat === "weekdays" ? " · every weekday" : ""}`
     : a.type === "mark_done" ? x.id
     : a.type === "edit_loop" ? `${x.id}\n\n${Object.entries(x.fields).map(([k, v]) => `${({ how_to_close: "How to close", about: "About", close_msg: "Close msg", due: "Due", urgent: "Urgent" } as Record<string, string>)[k] ?? k}: ${v}`).join("\n\n")}` : `${x.name}\n\n${Object.entries(x.fields).map(([k, v]) => `${k}: ${v}`).join("\n\n")}`;
@@ -87,6 +89,7 @@ function ActionCard({ a, done }: { a: Action; done: () => void }) {
         <span className={`act-s ${a.status}`}>{a.status === "pending" ? "waiting for you" : a.status === "superseded" ? "replaced by a newer version" : a.status}</span></div>
       {a.why && <small className="act-why">{a.why}</small>}
       <pre>{preview}</pre>
+      {a.result?.key && <small className="act-ok">Created <b>{a.result.key}</b>{a.result.moved_to ? ` · moved to ${a.result.moved_to}` : ""}{a.result.move_error ? ` · move failed: ${a.result.move_error}` : ""}</small>}
       {fail && <small className="act-fail">{fail}</small>}
       {a.status === "pending" && (
         <div className="row">

@@ -177,6 +177,54 @@ def jira_attach(key, name, data, mime="application/octet-stream", opener=urllib.
     return [{"file": a.get("filename"), "kb": round((a.get("size") or 0) / 1024)} for a in out]
 
 
+def adf_doc(text):
+    """Plain text -> Jira rich text: one paragraph per line, empty lines kept as breaks between paragraphs."""
+    paras = [{"type": "paragraph", "content": [{"type": "text", "text": line}]} if line.strip() else {"type": "paragraph", "content": []}
+             for line in (text or "").strip().split("\n")]
+    return {"type": "doc", "version": 1, "content": paras or [{"type": "paragraph", "content": []}]}
+
+
+def jira_find_user(query, opener=urllib.request.urlopen):
+    """Active Jira people matching a name: [{account_id, name}]."""
+    q = urllib.parse.urlencode({"query": (query or "").strip()[:80], "maxResults": "10"})
+    return [{"account_id": u["accountId"], "name": u.get("displayName")} for u in _jira(f"user/search?{q}", opener=opener)
+            if u.get("active") and u.get("accountType") == "atlassian"]
+
+
+def jira_myself(opener=urllib.request.urlopen):
+    me = _jira("myself", opener=opener)
+    return {"account_id": me["accountId"], "name": me.get("displayName")}
+
+
+def jira_search(jql, limit=30, opener=urllib.request.urlopen):
+    """Read any tasks by JQL (e.g. assignee = "Madhan" AND statusCategory != Done). Read only."""
+    q = urllib.parse.urlencode({"jql": (jql or "").strip()[:500], "maxResults": str(min(int(limit), 100)),
+                                "fields": "summary,status,assignee,duedate,updated,parent,labels"})
+    d = _jira(f"search/jql?{q}", opener=opener)
+    return [{"key": i["key"], "summary": i["fields"].get("summary"), "status": (i["fields"].get("status") or {}).get("name"),
+             "assignee": (i["fields"].get("assignee") or {}).get("displayName"), "due": i["fields"].get("duedate"),
+             "updated": (i["fields"].get("updated") or "")[:16], "parent": ((i["fields"].get("parent") or {}).get("fields") or {}).get("summary")}
+            for i in d.get("issues", [])]
+
+
+def jira_create(project, summary, description="", due=None, assignee_id=None, labels=(), parent=None, issuetype="Task",
+                opener=urllib.request.urlopen):
+    """Create one task. Called only from an applied proposal. Returns the new key."""
+    if not (summary or "").strip():
+        raise ValueError("summary needed")
+    fields = {"project": {"key": project}, "summary": summary.strip()[:250], "issuetype": {"name": issuetype},
+              "description": adf_doc(description)}
+    if due:
+        fields["duedate"] = due
+    if assignee_id:
+        fields["assignee"] = {"accountId": assignee_id}
+    if labels:
+        fields["labels"] = [re.sub(r"\s+", "-", str(l))[:50] for l in labels]
+    if parent:
+        fields["parent"] = {"key": _key(parent)}
+    return _jira("issue", {"fields": fields}, opener)["key"]
+
+
 def jira_issue(key, opener=urllib.request.urlopen):
     key = _key(key)
     q = urllib.parse.urlencode({"fields": "summary,status,description,comment,duedate,parent,labels,created,updated,resolutiondate,assignee,attachment"})

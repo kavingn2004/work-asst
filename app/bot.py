@@ -37,8 +37,8 @@ Rules:
   urgent (propose_edit_loop), move a Jira task (propose_move_jira), set a reminder (propose_add_reminder), mark something
   Done or update a project summary, call a propose_* tool. It queues the change for Kavin to Apply on the Bot page. Never say a change
   is done; say it is proposed and waiting for Apply.
-- Moving a Jira task (propose_move_jira) is the only change that reaches outside work asst, and only after Kavin presses
-  Apply. Nothing is ever sent to Slack or the dashboard. Check jira_transitions first when unsure of the status name.
+- Creating a Jira task (propose_create_jira, for Kavin or a teammate) and moving one (propose_move_jira) are the only
+  changes that reach outside work asst, and only after Kavin presses Apply. Read anyone's tasks with jira_search. Nothing is ever sent to Slack or the dashboard. Check jira_transitions first when unsure of the status name.
 - Drafts follow Kavin's formats (check-ins, close messages) from his instructions. Simple English, short sentences.
 - Files Kavin attaches are listed in his message; open them with the Read tool (images, PDFs, text). You cannot read
   any other file.
@@ -186,6 +186,8 @@ def target(a):
         return ("loop", x.get("id"), a["type"] if a["type"] != "edit_loop" else ",".join(sorted(x.get("fields", {}))))
     if a["type"] == "move_jira":
         return ("jira", x.get("key"))
+    if a["type"] == "create_jira":
+        return ("newjira", (x.get("summary") or "").strip().lower()[:60])
     if a["type"] == "update_project":
         return ("project", x.get("name"))
     if a["type"] == "add_reminder":
@@ -232,6 +234,19 @@ def apply_action(aid, decision):
                 sources.jira_move(x["key"], x["to"])  # the one write that leaves work asst: owner pressed Apply
                 subprocess.run([sys.executable, "-m", "app.jira"], cwd=str(ROOT), capture_output=True, timeout=60,
                                env={**os.environ, "WA_DB": str(db.DB)})  # refresh the stored tasks
+            elif a["type"] == "create_jira":
+                from app import sources
+                key = sources.jira_create(x["project"], x["summary"], x["description"], x["due"], x["assignee_id"],
+                                          x.get("labels") or [], x.get("parent"))
+                a["result"] = {"key": key}
+                if x.get("status"):
+                    try:
+                        sources.jira_move(key, x["status"])
+                        a["result"]["moved_to"] = x["status"]
+                    except ValueError as e:  # created; only the move failed: say so on the card
+                        a["result"]["move_error"] = str(e)
+                subprocess.run([sys.executable, "-m", "app.jira"], cwd=str(ROOT), capture_output=True, timeout=60,
+                               env={**os.environ, "WA_DB": str(db.DB)})
             elif a["type"] == "add_reminder":
                 reminders.add(x["text"], x["at"], x.get("repeat", "none"))
             elif a["type"] == "update_project":

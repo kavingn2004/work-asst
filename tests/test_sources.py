@@ -64,3 +64,20 @@ def test_jira_move_picks_transition_and_posts(monkeypatch):
     with pytest.raises(ValueError):
         sources.jira_move("BHA-460", "Review", opener)           # not a possible move: nothing posted
     assert [m for m, *_ in sent].count("POST") == 1
+
+
+def test_jira_create_builds_fields(monkeypatch):
+    monkeypatch.setattr(sources.jira, "read_env", lambda: {"JIRA_SITE": "https://x.atlassian.net", "JIRA_EMAIL": "a@b.c", "JIRA_TOKEN": "t"})
+    sent = []
+    def opener(req, timeout):
+        sent.append((req.get_method(), req.full_url, json.loads(req.data) if req.data else None))
+        return io.BytesIO(b'{"key": "BHA-470"}')
+    key = sources.jira_create("BHA", "Send PCB PDFs", "line 1\n\nline 3", "2026-12-07", "acc-1", ["pcb"], "BHA-441", opener=opener)
+    assert key == "BHA-470"
+    method, url, body = sent[-1]
+    f = body["fields"]
+    assert (method, url) == ("POST", "https://x.atlassian.net/rest/api/3/issue")
+    assert f["project"] == {"key": "BHA"} and f["duedate"] == "2026-12-07" and f["assignee"] == {"accountId": "acc-1"}
+    assert f["parent"] == {"key": "BHA-441"} and f["labels"] == ["pcb"] and len(f["description"]["content"]) == 3
+    with pytest.raises(ValueError):
+        sources.jira_create("BHA", "  ", opener=opener)

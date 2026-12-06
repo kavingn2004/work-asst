@@ -398,3 +398,4 @@ a.bell-row:hover { background: var(--panel2); }
 .plist .plain { display: flex; gap: 8px; min-width: 0; font-size: 13px; } .plist .plain span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 1100px) { .today-grid { grid-template-columns: 1fr; } }
 .act.superseded { border-left-color: var(--grey); opacity: .6; } .act-s.superseded { color: var(--grey); }
+.act-ok { display: block; color: var(--green); font-size: 12.5px; margin-bottom: 6px; }
