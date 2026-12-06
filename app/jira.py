@@ -74,7 +74,7 @@ def login_status(path=ENV):
             "token_set": bool(e.get("JIRA_TOKEN"))}
 
 
-# Task kinds (one is required as a label) and the three comments every non-physical task needs, in this order.
+# Task kinds (one is required as a label) and the three comments a task needs (any order; not Physical or CRM).
 TYPES = ("implementation", "plan", "documentation", "review", "reporting", "fixing", "physical")
 STEPS = {
     "repo": re.compile(r"\brepo\b.{0,40}\b(branch|brach)\b|\b(branch|brach)\b.{0,40}\brepo\b", re.I | re.S),

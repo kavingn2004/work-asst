@@ -400,7 +400,7 @@ function projectOfText(text: string): string {
   return "Other";
 }
 
-// The three Jira comments every non-physical task needs, in order; all three = ready to move.
+// The three Jira comments a task needs (any order); all three = ready to move.
 const STEP_LABEL: [keyof NonNullable<JiraIssue["steps"]>, string][] = [["repo", "Repo & branch"], ["done", "What have done"], ["git", "Git detail"]];
 const isPhysical = (t: JiraIssue) => (t.types ?? []).includes("physical");
 // CRM work happens in HubSpot, not a repo: like Physical, it needs no repo / done / git comments (owner, 06.12.2026)
@@ -418,7 +418,7 @@ function Steps({ t }: { t: JiraIssue }) {
         <span key={k} className={`step${t.steps?.[k] ? " ok" : ""}`} title={t.steps?.[k] ? `comment from ${t.steps[k]}` : "comment missing"}>
           {t.steps?.[k] ? "✓" : i + 1} {label}</span>
       ))}
-      {readyToMove(t) ? <span className="step ready">Ready to move{t.in_order ? "" : " · comments out of order"}</span>
+      {readyToMove(t) ? <span className="step ready">Ready to move</span>
         : <span className="step-n">{stepsDone(t)} of 3</span>}
       {!(t.types ?? []).length && <span className="step warn">no type label</span>}
     </div>
