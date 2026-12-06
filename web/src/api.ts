@@ -100,6 +100,7 @@ export interface State {
   today_changes: { at: string; kind: string; id: string; op: string }[];
   routine_done: Record<string, string>;  // routine item -> time ticked today
   routine_tasks: string[];               // Jira keys picked as today's tasks
+  jira_cleanup_today: string[];          // finished today but long idle before: a clean-up, not today's work
   repos: Record<string, { repo: string; ok: boolean; reason: string; at: string;
     open: RepoPR[]; merged: RepoPR[] }>;
 }

@@ -298,3 +298,17 @@ def test_page_gets_plain_text_errors(srv):
     with pytest.raises(urllib.error.HTTPError) as e:
         urllib.request.urlopen(req)
     assert e.value.code == 400 and e.value.read() == b"no such change"
+
+
+def test_cleanup_today_marks_long_idle_tasks(srv):
+    from datetime import date
+    from app import db, server
+    today = date.today().isoformat()
+    db.put_all("jira", {"BHA-1": {"key": "BHA-1", "updated": "2026-08-20T10:00", "resolved": None},
+                        "BHA-2": {"key": "BHA-2", "updated": today + "T08:00", "resolved": None}}, now="2026-01-01T00:00:00+05:30")
+    db.put_all("jira", {"BHA-1": {"key": "BHA-1", "updated": today + "T16:14", "resolved": today + "T16:14"},
+                        "BHA-2": {"key": "BHA-2", "updated": today + "T16:20", "resolved": today + "T16:20"}})
+    assert server.cleanup_today(date.today()) == ["BHA-1"]     # idle since August: clean-up; BHA-2 was worked on
+    db.put_all("jira", {**db.get_all("jira"), "BHA-3": {"key": "BHA-3", "updated": "2026-11-16T10:00", "resolved": None}}, now="2026-01-01T00:00:00+05:30")
+    db.put_all("jira", {**db.get_all("jira"), "BHA-3": {"key": "BHA-3", "updated": today + "T11:06", "resolved": today + "T11:06"}})
+    assert "BHA-3" not in server.cleanup_today(date.today())   # idle 3 weeks but closed on its own: today's work

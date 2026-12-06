@@ -285,6 +285,28 @@ def loops_page(data, chip):
     return shell("loops", "Loops", body, data)
 
 
+def cleanup_today(today):
+    """Tasks finished today that are a clean-up, not today's work: idle for over 30 days before, or idle for over 14 days
+    and closed in a batch (5 or more within 10 minutes). Uses the history table for each task's version before today."""
+    from datetime import datetime as _dt
+    day = today.isoformat()
+    done_today = [t for t in jira.load()["issues"] if (t.get("resolved") or "")[:10] == day]
+    times = sorted(_dt.fromisoformat(t["resolved"][:16]) for t in done_today)
+    def in_batch(t):
+        at = _dt.fromisoformat(t["resolved"][:16])
+        return sum(1 for x in times if abs((x - at).total_seconds()) <= 600) >= 5
+    out = []
+    with db.reader() as con:
+        for t in done_today if con else []:
+            row = con.execute("SELECT body FROM history WHERE kind = 'jira' AND id = ? AND substr(at, 1, 10) < ? ORDER BY n DESC LIMIT 1",
+                              (t["key"], day)).fetchone()
+            last = (json.loads(row[0]) if row and row[0] else {}).get("updated") or ""
+            idle = (today - date.fromisoformat(last[:10])).days if last else 0
+            if idle > 30 or (idle > 14 and in_batch(t)):
+                out.append(t["key"])
+    return out
+
+
 def api_state():
     """Everything the React page shows, with state rules computed here so they live in one place."""
     today = date.today()
@@ -317,6 +339,7 @@ def api_state():
         rows = con.execute("SELECT at, kind, id, op FROM history WHERE substr(at, 1, 10) = ? AND kind IN ('draft', 'item', 'project') "
                            "ORDER BY n", (today.isoformat(),)).fetchall() if con else []
     out["today_changes"] = [{"at": a, "kind": k, "id": i, "op": o} for a, k, i, o in rows]
+    out["jira_cleanup_today"] = cleanup_today(today)
     out["pending_actions"] = [{"id": a["id"], "sid": a["sid"], "type": a["type"]}
                               for a in db.get_all("action").values() if a["status"] == "pending"]
     return out
