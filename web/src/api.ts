@@ -75,6 +75,7 @@ export interface JiraIssue {
 export interface RepoPR {
   number: number; title: string; url: string; branch: string; author: string | null;
   created: string | null; merged: string | null; draft: boolean;
+  committers?: string[]; mine?: boolean;  // mine: has a commit by Kavin's own identity (not the shared account)
 }
 
 export interface Reminder { id: string; text: string; at: string; repeat: "none" | "weekdays"; done: boolean }

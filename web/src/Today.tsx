@@ -156,7 +156,7 @@ export default function Today({ st, act, copy }: { st: State; act: Act; copy: (t
   const working = st.jira.issues.filter((t) => t.category === "indeterminate");
   const loopsInProgress = open.filter((l) => /progress/i.test(l.status) && l.state !== "overdue" && l.state !== "today");
   const prs: Row[] = Object.entries(st.repos ?? {}).flatMap(([proj, r]) =>
-    r.open.map((p) => ({ k: `#${p.number}`, t: p.title, href: p.url, ext: true, sub: `${proj} · ${p.branch}` })));
+    r.open.filter((p) => p.mine).map((p) => ({ k: `#${p.number}`, t: p.title, href: p.url, ext: true, sub: `${proj} · ${p.branch}` })));
   const pend: Row[] = (st.pending_actions ?? []).map((a) => ({ k: "Apply?", t: a.type.replace(/_/g, " "), href: `/bot?c=${a.sid}`, sub: "WA Bot change waiting" }));
 
   // ---- done today (with times, newest first)
@@ -194,7 +194,7 @@ export default function Today({ st, act, copy }: { st: State; act: Act; copy: (t
   const goRows: [string, string, string, Row[]][] = [
     ["Jira in progress", "jira", "urgent", working.map((t) => jiraRow(t, t.status))],
     ["Loops in progress", "loops", "teal", loopsInProgress.map((l) => loopRow(l, l.status))],
-    ["Open pull requests", "external", "violet", prs],
+    ["My open pull requests", "external", "violet", prs],
     ["Waiting for your Apply", "edit", "blue", pend],
   ];
 

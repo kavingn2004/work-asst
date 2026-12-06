@@ -13,7 +13,10 @@ from app import db
 
 ROOT = Path(__file__).resolve().parent.parent
 REPOS = {"VFARM": "bhanetworkgh/bhavfarm", "VFARM EDGE": "bhanetworkgh/vfarm-edge", "RAG": "bhanetworkgh/bharag"}
-FIELDS = "number,title,url,headRefName,author,createdAt,mergedAt,isDraft"
+FIELDS = "number,title,url,headRefName,author,createdAt,mergedAt,isDraft,commits"
+# Kavin's own commit identities. The shared bhanetworkgh account is used by teammates too, so it does not count.
+MINE_LOGINS = {"kavin-gn", "kavingn2004"}
+MINE_EMAIL_PREFIXES = ("kavin", "kavingn")
 
 
 def prs(repo, state, limit, run=subprocess.run):
@@ -21,9 +24,16 @@ def prs(repo, state, limit, run=subprocess.run):
             capture_output=True, text=True, timeout=60)
     if r.returncode:
         raise RuntimeError((r.stderr or "gh failed").strip()[:200])
-    return [{"number": p["number"], "title": p["title"], "url": p["url"], "branch": p["headRefName"],
-             "author": (p.get("author") or {}).get("login"), "created": p.get("createdAt"), "merged": p.get("mergedAt"),
-             "draft": p.get("isDraft", False)} for p in json.loads(r.stdout)]
+    out = []
+    for p in json.loads(r.stdout):
+        people = [a for c in p.get("commits") or [] for a in c.get("authors") or []]
+        out.append({"number": p["number"], "title": p["title"], "url": p["url"], "branch": p["headRefName"],
+                    "author": (p.get("author") or {}).get("login"), "created": p.get("createdAt"), "merged": p.get("mergedAt"),
+                    "draft": p.get("isDraft", False),
+                    "committers": sorted({a.get("login") or a.get("name") or "" for a in people} - {""}),
+                    "mine": any((a.get("login") or "").lower() in MINE_LOGINS or
+                                (a.get("email") or "").lower().startswith(MINE_EMAIL_PREFIXES) for a in people)})
+    return out
 
 
 def load(path=None):

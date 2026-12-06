@@ -625,6 +625,7 @@ type ProjectSummaryText = { about: string; done: string; working: string; todo: 
 function Project({ name, st, act }: { name: string; st: State; act: Act }) {
   const sum = st.projects[name];
   const repo = st.repos?.[name];
+  const [allPrs, setAllPrs] = useState(false);
   const [editing, setEditing] = useState(false);
   const tasks = st.jira.issues.filter((t) => projectOf(t) === name);
   const loopsHere = st.loops.filter((l) => projectOfText(`${l.title} ${l.about}`) === name);
@@ -688,12 +689,13 @@ function Project({ name, st, act }: { name: string; st: State; act: Act }) {
               <div className="panel-h"><h3>Repo · <a href={`https://github.com/${repo.repo}`} target="_blank" rel="noopener noreferrer">{repo.repo}</a></h3>
                 <small className={repo.ok ? "" : "bad"}>{repo.ok ? `Checked ${fmtTime(repo.at)}` : `Last check failed: ${repo.reason}`}</small></div>
               <div className="proj-grid">
-                {([["Open pull requests", repo.open, "created"], ["Recently merged", repo.merged, "merged"]] as const).map(([label, list, when]) => (
-                  <div key={label}><h4>{label} <small>{list.length}</small></h4>
+                {([["My open pull requests", repo.open.filter((p) => allPrs || p.mine), "created"], ["Recently merged", repo.merged, "merged"]] as const).map(([label, list, when]) => (
+                  <div key={label}><h4>{allPrs && label.startsWith("My") ? "All open pull requests" : label} <small>{list.length}</small>
+                    {label.startsWith("My") && <button className="linkbtn" onClick={() => setAllPrs(!allPrs)}>{allPrs ? "Show only mine" : `Show all ${repo.open.length}`}</button>}</h4>
                     <ul className="plist">
                       {list.slice(0, 8).map((p) => (
                         <li key={p.number}><a href={p.url} target="_blank" rel="noopener noreferrer"><code>#{p.number}</code><span>{p.title}</span></a>
-                          <small>{p.branch}{p.author ? ` · ${p.author}` : ""}{p[when] ? ` · ${fmtTime(p[when])}` : ""}{p.draft ? " · draft" : ""}</small></li>
+                          <small>{p.branch}{(p as any).committers?.length ? ` · ${(p as any).committers.join(", ")}` : p.author ? ` · ${p.author}` : ""}{p[when] ? ` · ${fmtTime(p[when])}` : ""}{p.draft ? " · draft" : ""}</small></li>
                       ))}
                       {!list.length && <li className="none">None.</li>}
                     </ul></div>
