@@ -370,3 +370,22 @@ pre { margin: 0; padding: 14px 18px; white-space: pre-wrap; overflow-wrap: anywh
 .hint-inline { font-size: 12px; color: var(--mut); flex-basis: 100%; text-align: right; }
 .proofs .msg-files { margin-top: 6px; }
 .filechip small.bad, small.bad { color: var(--red); }
+
+.bell { position: relative; }
+.bell .iconbtn { position: relative; }
+.badge { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--red);
+  color: #fff; font: 700 10.5px/18px system-ui; font-style: normal; text-align: center; box-shadow: 0 0 0 2px var(--bg); }
+.bell-pop { position: absolute; right: 0; top: 42px; z-index: 40; width: min(380px, calc(100vw - 32px)); max-height: 75vh; overflow: auto;
+  background: var(--panel); border: 1px solid var(--bd); border-radius: 14px; box-shadow: 0 16px 40px rgba(20, 20, 50, .18); padding: 6px 14px 12px; }
+.bell-pop section { padding: 8px 0; border-bottom: 1px solid var(--bd); } .bell-pop section:last-child { border: 0; }
+.bell-pop h4 { display: flex; align-items: center; gap: 6px; margin: 2px 0 6px; font-size: 12.5px; color: var(--mut); text-transform: uppercase; letter-spacing: .04em; }
+.bell-pop h4 .linkbtn { margin-left: auto; text-transform: none; letter-spacing: 0; }
+.bell-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; font-size: 13px; color: var(--fg); }
+a.bell-row:hover { background: var(--panel2); }
+.bell-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; } .bell-row small { color: var(--mut); font-size: 11.5px; white-space: nowrap; }
+.bell-row.due { background: color-mix(in srgb, var(--amber) 14%, var(--panel)); } .bell-row.late span { color: var(--red); font-weight: 500; }
+.bell-row.rt.past { opacity: .5; } .bell-row.rt.next { background: color-mix(in srgb, var(--acc) 10%, var(--panel)); }
+.bell-row .t { width: 38px; font-variant-numeric: tabular-nums; }
+.bell-row .x { border: 0; background: none; color: var(--mut); cursor: pointer; font-size: 15px; }
+.bell-add { display: grid; grid-template-columns: 1fr auto; gap: 6px; margin-top: 6px; } .bell-add input:first-child { grid-column: 1 / -1; }
+.bell-add .chk { font-size: 12.5px; }

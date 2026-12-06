@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type
 import { DRAFT_KEYS, getState, post, upload, type DraftKey, type JiraIssue, type Loop, type LoopState, type State } from "./api";
 import { Icon } from "./icons";
 import Bot from "./Bot";
+import Bell from "./Bell";
 
 type Route = "home" | DraftKey | "loops" | "tasks" | "p-vfarm" | "p-edge" | "p-rag" | "bot";
 const ROUTES: Route[] = ["home", ...DRAFT_KEYS, "loops", "tasks", "p-vfarm", "p-edge", "p-rag", "bot"];
@@ -156,6 +157,7 @@ export default function App() {
         <div className="topbar">
           <button className="iconbtn only-m" onClick={() => setMenu(true)} aria-label="Open menu"><Icon name="menu" /></button>
           <span className="spacer" />
+          {st && <Bell st={st} act={act} toast={setToast} />}
           <Clock />
           <button className="iconbtn" onClick={flipTheme} aria-label={dark ? "Light mode" : "Dark mode"}>
             <Icon name={dark ? "sun" : "moon"} size={16} /></button>
@@ -675,7 +677,7 @@ function Project({ name, st, act }: { name: string; st: State; act: Act }) {
 
 /* ---------------- Drafts ---------------- */
 
-type Act = (path: string, form: Record<string, string>, msg?: string) => Promise<void>;
+export type Act = (path: string, form: Record<string, string>, msg?: string) => Promise<void>;
 type Confirm = (msg: string, ok: string, run: () => void) => void;
 
 function Drafts({ k, st, act, copy, confirm }: { k: DraftKey; st: State; act: Act; copy: (t: string) => void; confirm: Confirm }) {

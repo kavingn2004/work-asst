@@ -24,6 +24,7 @@ const P: Record<string, string> = {
   trash: "M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15",
   pulse: "M22 12h-4l-3 9L9 3l-3 9H2",
   menu: "M3 6h18M3 12h18M3 18h18",
+  bell: "M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0",
   slack: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z",
 };
 

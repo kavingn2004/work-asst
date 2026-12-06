@@ -74,6 +74,8 @@ export interface RepoPR {
   created: string | null; merged: string | null; draft: boolean;
 }
 
+export interface Reminder { id: string; text: string; at: string; repeat: "none" | "weekdays"; done: boolean }
+
 export interface ProjectSummary {
   about: string; done: string; working: string; todo: string; blockers: string;
   updated_at: string | null; updated_by: string | null;
@@ -87,6 +89,8 @@ export interface State {
   jira: { issues: JiraIssue[]; last_pull: { at: string; ok: boolean; reason?: string; issues?: number } | null;
           login: { site: string; email: string; token_set: boolean } };
   projects: Record<string, ProjectSummary>;
+  reminders: Reminder[];
+  pending_actions: { id: string; sid: string; type: string }[];
   repos: Record<string, { repo: string; ok: boolean; reason: string; at: string;
     open: RepoPR[]; merged: RepoPR[] }>;
 }

@@ -18,7 +18,7 @@ import urllib.parse
 import urllib.request
 from urllib.parse import parse_qs, quote, urlencode, urlparse
 
-from app import bot, db, drafts, jira, loops, projects, repos, sources, uploads
+from app import bot, db, drafts, jira, loops, projects, reminders, repos, sources, uploads
 
 HISTORY = drafts.History(drafts.FILES)
 # Threads of this server; loops.locked() is what keeps the separate pull timer process out.
@@ -309,6 +309,9 @@ def api_state():
     out["jira"] = {"issues": j["issues"], "last_pull": j["meta"].get("last_pull"), "login": jira.login_status()}
     out["projects"] = projects.load()
     out["repos"] = repos.load()
+    out["reminders"] = reminders.all_()
+    out["pending_actions"] = [{"id": a["id"], "sid": a["sid"], "type": a["type"]}
+                              for a in db.get_all("action").values() if a["status"] == "pending"]
     return out
 
 
@@ -430,6 +433,19 @@ class Handler(BaseHTTPRequestHandler):
             threading.Thread(target=drive.sync, args=(item,), daemon=True).start()
             self.send_response(204)
             return self.end_headers()
+        if self.path in ("/reminders/add", "/reminders/done", "/reminders/delete"):
+            if not self.headers.get("X-WA"):
+                return self.send_error(403, "not from the work asst page")
+            form = {k: v[0] for k, v in parse_qs(self.rfile.read(n).decode(), keep_blank_values=True).items()}
+            try:
+                if self.path == "/reminders/add":
+                    return self._json(reminders.add(form.get("text", ""), form.get("at", ""), form.get("repeat", "none")))
+                if self.path == "/reminders/done":
+                    return self._json(reminders.done(form.get("id", "")))
+                reminders.delete(form.get("id", ""))
+                return self._json({"ok": True})
+            except ValueError as e:
+                return self.send_error(400, str(e)[:200])
         if self.path in ("/bot/send", "/bot/action", "/bot/delete"):
             if not self.headers.get("X-WA"):  # only the work asst page may start the bot or apply its changes
                 return self.send_error(403, "not from the work asst page")
