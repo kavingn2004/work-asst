@@ -120,19 +120,47 @@ def adf_text(node):
     return inner
 
 
-def jira_issue(key, opener=urllib.request.urlopen):
-    key = key.strip().upper()
+def _key(key):
+    key = (key or "").strip().upper()
     if not re.fullmatch(r"[A-Z][A-Z0-9]+-\d+", key):
         raise ValueError("key looks like BHA-459")
+    return key
+
+
+def _jira(path, body=None, opener=urllib.request.urlopen):
+    """One Jira REST call with the saved login. GET unless a body is given (then POST)."""
     env = jira.read_env()
     if not env.get("JIRA_TOKEN"):
         raise ValueError("Jira is not connected (no key saved)")
     auth = base64.b64encode(f"{env['JIRA_EMAIL']}:{env['JIRA_TOKEN']}".encode()).decode()
-    q = urllib.parse.urlencode({"fields": "summary,status,description,comment,duedate,parent,labels,created,updated,resolutiondate,assignee"})
-    req = urllib.request.Request(f"{env['JIRA_SITE'].rstrip('/')}/rest/api/3/issue/{key}?{q}",
-                                 headers={"Authorization": f"Basic {auth}", "Accept": "application/json"})
+    req = urllib.request.Request(f"{env['JIRA_SITE'].rstrip('/')}/rest/api/3/{path}",
+                                 data=json.dumps(body).encode() if body is not None else None,
+                                 headers={"Authorization": f"Basic {auth}", "Accept": "application/json",
+                                          "Content-Type": "application/json"}, method="POST" if body is not None else "GET")
     with opener(req, timeout=20) as r:
-        f = json.load(r)["fields"]
+        raw = r.read()
+    return json.loads(raw) if raw else {}
+
+
+def jira_transitions(key, opener=urllib.request.urlopen):
+    """Where a task can move from its current status: [{id, name, to}]."""
+    d = _jira(f"issue/{_key(key)}/transitions", opener=opener)
+    return [{"id": t["id"], "name": t["name"], "to": (t.get("to") or {}).get("name")} for t in d.get("transitions", [])]
+
+
+def jira_move(key, to, opener=urllib.request.urlopen):
+    """Move a task to the status named `to` (or a transition of that name). Only called from an applied proposal."""
+    hits = [t for t in jira_transitions(key, opener) if to.lower() in ((t["to"] or "").lower(), t["name"].lower())]
+    if not hits:
+        raise ValueError(f"{key} cannot move to {to!r} from its current status")
+    _jira(f"issue/{_key(key)}/transitions", {"transition": {"id": hits[0]["id"]}}, opener)
+    return hits[0]
+
+
+def jira_issue(key, opener=urllib.request.urlopen):
+    key = _key(key)
+    q = urllib.parse.urlencode({"fields": "summary,status,description,comment,duedate,parent,labels,created,updated,resolutiondate,assignee"})
+    f = _jira(f"issue/{key}?{q}", opener=opener)["fields"]
     comments = (f.get("comment") or {}).get("comments", [])
     return {"key": key, "summary": f.get("summary"), "status": (f.get("status") or {}).get("name"),
             "assignee": (f.get("assignee") or {}).get("displayName"), "due": f.get("duedate"),

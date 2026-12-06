@@ -140,6 +140,17 @@ def t_propose_edit_loop(id, fields, why=""):
     return _propose("edit_loop", {"id": _find_item(loops.load(), id), "fields": fields}, why)
 
 
+def t_propose_move_jira(key, to, why=""):
+    """Checks the move is possible now; the move itself happens only when the owner presses Apply."""
+    key = sources._key(key)
+    ts = sources.jira_transitions(key)
+    hit = next((t for t in ts if to.lower() in ((t["to"] or "").lower(), t["name"].lower())), None)
+    if not hit:
+        raise ValueError(f"{key} cannot move to {to!r} now; possible: {sorted({t['to'] for t in ts})}")
+    cur = next((i.get("status") for i in jira.load()["issues"] if i["key"] == key), None)
+    return _propose("move_jira", {"key": key, "from": cur, "to": hit["to"] or hit["name"]}, why)
+
+
 def t_propose_mark_done(id, why=""):
     return _propose("mark_done", {"id": _find_item(loops.load(), id)}, why)
 
@@ -186,6 +197,9 @@ TOOLS = {
     "propose_set_due": (t_propose_set_due, "Queue a new due date (YYYY-MM-DD, or empty to clear) for a loop or watch.", {"id": S, "due": S, "why": S}, ["id", "due"]),
     "propose_edit_loop": (t_propose_edit_loop, f"Queue changes to a loop's or watch's own fields: any of {EDITABLE} (how_to_close = the steps to close it, about = what it is, due = YYYY-MM-DD or empty, urgent = true/false).",
                           {"id": S, "fields": O, "why": S}, ["id", "fields"]),
+    "jira_transitions": (sources.jira_transitions, "The statuses a Jira task can move to right now.", {"key": S}, ["key"]),
+    "propose_move_jira": (t_propose_move_jira, "Queue moving a Jira task to another status (e.g. In Progress, Review, Done). Sent to Jira only when the owner presses Apply.",
+                          {"key": S, "to": S, "why": S}, ["key", "to"]),
     "propose_mark_done": (t_propose_mark_done, "Queue marking a loop or watch Done in work asst (not on the dashboard).", {"id": S, "why": S}, ["id"]),
     "propose_update_project": (t_propose_update_project, "Queue new summary text for a project. fields: any of about, done, working, todo, blockers.",
                                {"name": S, "fields": O, "why": S}, ["name", "fields"]),

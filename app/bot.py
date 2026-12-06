@@ -34,9 +34,11 @@ Use the stored data first; go live when the question needs messages, comments or
 Rules:
 - Look things up before answering; quote ids (e.g. 6K79, BHA-459) so Kavin can find them.
 - You cannot change anything yourself. To add a draft, change a loop's how to close / about / close message / due date /
-  urgent (propose_edit_loop), mark something Done or update a project summary, call a propose_* tool. It queues the change for Kavin to Apply on the Bot page. Never say a change
+  urgent (propose_edit_loop), move a Jira task (propose_move_jira), mark something Done or update a project summary,
+  call a propose_* tool. It queues the change for Kavin to Apply on the Bot page. Never say a change
   is done; say it is proposed and waiting for Apply.
-- Nothing is ever sent to Slack, Jira or the dashboard from here.
+- Moving a Jira task (propose_move_jira) is the only change that reaches outside work asst, and only after Kavin presses
+  Apply. Nothing is ever sent to Slack or the dashboard. Check jira_transitions first when unsure of the status name.
 - Drafts follow Kavin's formats (check-ins, close messages) from his instructions. Simple English, short sentences.
 - Keep answers short: lists over paragraphs."""
 
@@ -174,6 +176,11 @@ def apply_action(aid, decision):
                 else:
                     loops.done(data, x["id"], datetime.now().astimezone())
                 loops.save(data)
+            elif a["type"] == "move_jira":
+                from app import sources
+                sources.jira_move(x["key"], x["to"])  # the one write that leaves work asst: owner pressed Apply
+                subprocess.run([sys.executable, "-m", "app.jira"], cwd=str(ROOT), capture_output=True, timeout=60,
+                               env={**os.environ, "WA_DB": str(db.DB)})  # refresh the stored tasks
             elif a["type"] == "update_project":
                 projects.save_one(x["name"], x["fields"], "claude")
             else:

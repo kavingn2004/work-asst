@@ -45,3 +45,18 @@ def test_adf_text_and_jira_issue(monkeypatch):
     assert got["key"] == "BHA-459" and got["status"] == "To Do" and got["comments"][0].startswith("Kavin 2026-12-04T20:00: Wire")
     with pytest.raises(ValueError):
         sources.jira_issue("not a key")
+
+
+def test_jira_move_picks_transition_and_posts(monkeypatch):
+    monkeypatch.setattr(sources.jira, "read_env", lambda: {"JIRA_SITE": "https://x.atlassian.net", "JIRA_EMAIL": "a@b.c", "JIRA_TOKEN": "t"})
+    sent = []
+    def opener(req, timeout):
+        sent.append((req.get_method(), req.full_url, req.data))
+        body = {"transitions": [{"id": "21", "name": "Start", "to": {"name": "In Progress"}},
+                                {"id": "31", "name": "Finish", "to": {"name": "Done"}}]} if req.get_method() == "GET" else {}
+        return io.BytesIO(json.dumps(body).encode() if body else b"")
+    assert sources.jira_move("BHA-460", "in progress", opener)["id"] == "21"
+    assert sent[-1] == ("POST", "https://x.atlassian.net/rest/api/3/issue/BHA-460/transitions", b'{"transition": {"id": "21"}}')
+    with pytest.raises(ValueError):
+        sources.jira_move("BHA-460", "Review", opener)           # not a possible move: nothing posted
+    assert [m for m, *_ in sent].count("POST") == 1
