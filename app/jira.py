@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 ENV = Path(os.environ.get("WA_ENV", ROOT / ".env"))
 JIRA = None  # the database file (None: data/work.db)
 JQL = "assignee = currentUser() ORDER BY updated DESC"
-FIELDS = "summary,status,priority,duedate,created,updated,project,issuetype,resolutiondate,labels,parent,comment"
+FIELDS = "summary,status,priority,duedate,created,updated,project,issuetype,resolutiondate,labels,parent,comment,assignee,reporter"
 
 
 class JiraError(Exception):
@@ -115,6 +115,7 @@ def normalise(issue, site):
             "project": (f.get("project") or {}).get("key"), "project_name": (f.get("project") or {}).get("name"),
             "labels": f.get("labels") or [], "parent": ((f.get("parent") or {}).get("fields") or {}).get("summary"),
             "types": [l for l in (f.get("labels") or []) if l.lower() in TYPES],
+            "assignee": (f.get("assignee") or {}).get("displayName"), "reporter": (f.get("reporter") or {}).get("displayName"),
             **dict(zip(("steps", "in_order"), checks((f.get("comment") or {}).get("comments")))),
             "due": f.get("duedate"),
             "created": f.get("created"), "updated": f.get("updated"), "resolved": f.get("resolutiondate"),
