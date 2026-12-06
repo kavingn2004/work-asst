@@ -910,8 +910,13 @@ function LoopCard({ l, fresh, act, copy, confirm }: { l: Loop; fresh: boolean; a
               <div className="msg-files">{l.proof!.map((f) => (
                 <a key={f.file} href={`/files/${f.file}`} target="_blank" rel="noopener noreferrer" className="filechip">
                   {f.type.startsWith("image/") ? <img src={`/files/${f.file}`} alt={f.name} /> : <Icon name="bha" size={14} />}
-                  <span>{f.name}</span>{f.drive && <small>· on Drive</small>}</a>
-              ))}</div></div>
+                  <span>{f.name}</span>{f.drive ? <small>· on Drive</small> : f.drive_error ? <small className="bad" title={f.drive_error}>· not on Drive</small> : <small>· copying to Drive…</small>}</a>
+              ))}</div>
+              {l.proof!.some((f) => f.drive_error) && (
+                <div className="row tight"><small className="bad">{l.proof!.find((f) => f.drive_error)!.drive_error}</small>
+                  <button className="btn sm" onClick={() => act("/loops/proof/drive", { id: l.id }, "Trying Drive again")}>Retry Drive</button>
+                  <a className="btn sm" href="https://drive.google.com/drive/folders/12-QJZ3GSF2gxiUagLwlYpCDdOmOpAkYN" target="_blank" rel="noopener noreferrer" onClick={openDebug}>Open Drive folder</a></div>
+              )}</div>
           )}
           {hasMore && (
             <button className="more" aria-expanded={more} onClick={() => setMore(!more)}>

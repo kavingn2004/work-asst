@@ -10,4 +10,5 @@ def own_db(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "DB", path)
     monkeypatch.setattr(loops, "LOOPS", path)
     monkeypatch.setattr(uploads, "UPLOADS", tmp_path / "uploads")
+    monkeypatch.setenv("WA_NO_DRIVE", "1")
     return path

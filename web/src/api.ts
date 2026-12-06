@@ -101,7 +101,7 @@ export async function getState(): Promise<State> {
 }
 
 // The Python server's existing form routes; X-WA makes them answer 204 instead of a redirect.
-export interface UploadedFile { name: string; file: string; size: number; type: string; at: string; drive?: string | null }
+export interface UploadedFile { name: string; file: string; size: number; type: string; at: string; drive?: string | null; drive_error?: string | null }
 
 // multipart upload to one of the page's upload routes; returns the server's JSON.
 export async function upload(path: string, files: File[], fields: Record<string, string> = {}): Promise<any> {

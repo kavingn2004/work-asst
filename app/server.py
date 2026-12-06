@@ -422,6 +422,14 @@ class Handler(BaseHTTPRequestHandler):
             subprocess.run([PULL_CMD[0], "-m", "app.jira"], cwd=ROOT, capture_output=True, timeout=60, env={**os.environ, "WA_DB": str(loops.LOOPS)})  # sync now with it
             self.send_response(204)
             return self.end_headers()
+        if self.path == "/loops/proof/drive":  # retry the Drive copy of a loop's proof files
+            if not self.headers.get("X-WA"):
+                return self.send_error(403, "not from the work asst page")
+            from app import drive
+            item = parse_qs(self.rfile.read(n).decode()).get("id", [""])[0]
+            threading.Thread(target=drive.sync, args=(item,), daemon=True).start()
+            self.send_response(204)
+            return self.end_headers()
         if self.path in ("/bot/send", "/bot/action", "/bot/delete"):
             if not self.headers.get("X-WA"):  # only the work asst page may start the bot or apply its changes
                 return self.send_error(403, "not from the work asst page")
@@ -522,6 +530,9 @@ class Handler(BaseHTTPRequestHandler):
             saved = [uploads.save(folder, name, b) for name, b, _ in files]
             it["proof"] = (it.get("proof") or []) + saved
             loops.save(data)
+        from app import drive  # then copy them to the Drive folder in the background; the result shows on each file
+        if not os.environ.get("WA_NO_DRIVE"):  # tests set this: they must never reach the real Chrome or Drive
+            threading.Thread(target=drive.sync, args=(it["id"],), daemon=True).start()
         return saved
 
     def pull(self):
