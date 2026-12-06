@@ -210,7 +210,7 @@ export default function Today({ st, act, copy }: { st: State; act: Act; copy: (t
         <a className="btn primary" href={`/bot?ask=${ask}`}><Icon name="slack" size={14} /> Ask WA Bot for a plan</a>
       </div>
 
-      <RoutineCards st={st} act={act} nowHm={nowHm} weekend={!weekday} />
+      {weekday && <RoutineCards st={st} act={act} nowHm={nowHm} weekend={false} />}  {/* hidden on weekends */}
 
       <section className="panel focus">
         <h3>Focus now</h3>
