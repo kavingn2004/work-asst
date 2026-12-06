@@ -7,6 +7,7 @@ import { Icon } from "./icons";
 type Row = { k: string; t: string; href?: string; sub?: string; ext?: boolean; tone?: string; at?: string };
 const localDay = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString("en-CA") : "");
 const hm = (iso?: string | null) => (iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "");
+const closedWhen = (l: Loop) => ((l as any).closed_by === "owner" ? l.closed_at : l.closed_on || l.closed_at) || "";
 const loopRow = (l: Loop, extra = ""): Row => ({ k: l.short_id, t: l.title || l.id, href: `/loops?s=${l.state === "closed" ? "closed" : l.state}`,
   sub: [l.when, extra].filter(Boolean).join(" · ") });
 const jiraRow = (t: JiraIssue, sub: string): Row => ({ k: t.key, t: t.summary, href: t.url, ext: true, sub });
@@ -161,8 +162,10 @@ export default function Today({ st, act, copy }: { st: State; act: Act; copy: (t
 
   // ---- done today (with times, newest first)
   const doneRows: Row[] = [
-    ...st.loops.filter((l) => l.closed && (localDay(l.closed_on) === day || localDay(l.closed_at) === day))
-      .map((l) => ({ ...loopRow(l, "closed"), at: l.closed_on || l.closed_at || "" })),
+    // when it was really closed: the dashboard's own close date, unless Kavin pressed Done here; closed_at alone is
+    // only "when work asst noticed", which made a loop closed yesterday show as done today
+    ...st.loops.filter((l) => l.closed && localDay(closedWhen(l)) === day)
+      .map((l) => ({ ...loopRow(l, "closed"), at: closedWhen(l) })),
     ...st.jira.issues.filter((t) => localDay(t.resolved) === day).map((t) => ({ ...jiraRow(t, "Jira Done"), at: t.resolved ?? "" })),
     ...Object.entries(st.repos ?? {}).flatMap(([proj, r]) => r.merged.filter((p) => localDay(p.merged) === day)
       .map((p) => ({ k: `#${p.number}`, t: p.title, href: p.url, ext: true, sub: `${proj} · merged`, at: p.merged ?? "" }))),
