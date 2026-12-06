@@ -11,6 +11,7 @@ import argparse
 import json
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime
@@ -24,6 +25,9 @@ URLS = tuple(DASH + r for r in ROUTES)
 OWNER_BUILDER = "kavin"
 OWNER_SLACK = "U0BNQGG020Y"
 FETCH = "fetch({url},{{credentials:'include',redirect:'manual'}}).then(async r=>({{status:r.status,type:r.type,text:await r.text()}}))"
+
+
+NOT_LOGGED_IN = "not logged in to the dashboard: sign in again in the debug Chrome's dashboard tab, then pull again"
 
 
 class PullError(Exception):
@@ -77,20 +81,36 @@ def cdp_fetch_all(port=9222, timeout=20):
         ws = websocket.create_connection(tab["webSocketDebuggerUrl"], timeout=timeout)
     except ConnectionError as e:
         raise PullError(f"Chrome not running with --remote-debugging-port={port}") from e
-    out = {}
+    out, n = {}, 0
+
+    def ask(url):
+        nonlocal n
+        n += 1
+        ws.send(json.dumps({"id": n, "method": "Runtime.evaluate", "params": {
+            "expression": FETCH.format(url=json.dumps(url)), "awaitPromise": True, "returnByValue": True}}))
+        while True:
+            msg = json.loads(ws.recv())
+            if msg.get("id") == n:
+                return msg  # skip CDP events
+
+    def reason(msg):
+        res = msg.get("result") or {}
+        if "error" in msg:
+            return (msg["error"].get("message") or "error")[:120]
+        d = res.get("exceptionDetails")
+        return ((d.get("exception") or {}).get("description") or d.get("text") or "error").split("\n")[0][:120] if d else ""
+
     try:
-        for n, (route, url) in enumerate(zip(ROUTES, URLS), 1):
+        for route, url in zip(ROUTES, URLS):
             check_url(url)
-            ws.send(json.dumps({"id": n, "method": "Runtime.evaluate", "params": {
-                "expression": FETCH.format(url=json.dumps(url)), "awaitPromise": True, "returnByValue": True}}))
-            while True:
-                msg = json.loads(ws.recv())
-                if msg.get("id") == n:
-                    break  # skip CDP events
-            res = msg.get("result") or {}
-            if "error" in msg or "exceptionDetails" in res:
-                raise PullError(f"fetch failed in tab: {route}")
-            v = res["result"]["value"]
+            msg = ask(url)
+            if reason(msg):  # the tab may be mid-navigation or waking up: one more try after a short wait
+                time.sleep(3)
+                msg = ask(url)
+            if reason(msg):
+                raise PullError(f"fetch failed in the dashboard tab for {route}: {reason(msg)}. "
+                                "Reload the dashboard tab in the debug Chrome, then pull again")
+            v = msg["result"]["result"]["value"]
             out[route] = (v["status"], v["type"], v["text"])
     except (TimeoutError, websocket.WebSocketTimeoutException) as e:
         raise PullError(f"timeout after {timeout} s") from e
@@ -104,7 +124,7 @@ def _parse(result):
     for route in ROUTES:
         status, rtype, text = result[route]
         if status in (401, 403) or rtype == "opaqueredirect" or 300 <= status < 400:
-            raise PullError("not logged in")
+            raise PullError(NOT_LOGGED_IN)
         if status != 200:
             raise PullError(f"HTTP {status} from {route}")
         try:

@@ -109,10 +109,10 @@ def test_run_success(tmp_path):
 
 
 @pytest.mark.parametrize("result,reason", [
-    ({pull.ROUTES[0]: (401, "basic", "no"), pull.ROUTES[1]: (200, "basic", "{}")}, "not logged in"),
-    ({pull.ROUTES[0]: (403, "basic", ""), pull.ROUTES[1]: (200, "basic", "{}")}, "not logged in"),
-    ({pull.ROUTES[0]: (0, "opaqueredirect", ""), pull.ROUTES[1]: (0, "opaqueredirect", "")}, "not logged in"),
-    ({pull.ROUTES[0]: (302, "basic", ""), pull.ROUTES[1]: (200, "basic", "{}")}, "not logged in"),
+    ({pull.ROUTES[0]: (401, "basic", "no"), pull.ROUTES[1]: (200, "basic", "{}")}, pull.NOT_LOGGED_IN),
+    ({pull.ROUTES[0]: (403, "basic", ""), pull.ROUTES[1]: (200, "basic", "{}")}, pull.NOT_LOGGED_IN),
+    ({pull.ROUTES[0]: (0, "opaqueredirect", ""), pull.ROUTES[1]: (0, "opaqueredirect", "")}, pull.NOT_LOGGED_IN),
+    ({pull.ROUTES[0]: (302, "basic", ""), pull.ROUTES[1]: (200, "basic", "{}")}, pull.NOT_LOGGED_IN),
     ({pull.ROUTES[0]: (200, "basic", "<html>login</html>"), pull.ROUTES[1]: (200, "basic", "{}")}, "not JSON from /api/open-loops"),
     ({pull.ROUTES[0]: (200, "basic", '{"loops": {}}'), pull.ROUTES[1]: (200, "basic", '{"watches": []}')}, "unexpected shape: /api/open-loops"),
 ])
@@ -137,6 +137,9 @@ class FakeWS:
         r = self.replies(url)
         if isinstance(r, Exception):
             self.queue.append(r)
+        elif isinstance(r, dict) and "exception" in r:  # the page threw, e.g. fetch rejected while navigating
+            self.queue.append(json.dumps({"id": m["id"], "result": {"exceptionDetails": {
+                "text": "Uncaught", "exception": {"description": r["exception"]}}}}))
         else:
             self.queue.append(json.dumps({"method": "Runtime.consoleAPICalled", "params": {}}))  # an event first
             self.queue.append(json.dumps({"id": m["id"], "result": {"result": {"type": "object", "value": r}}}))
@@ -212,12 +215,12 @@ def test_fail_no_dashboard_tab(monkeypatch, tmp_path):
 
 def test_fail_401(monkeypatch, tmp_path):
     fake_chrome(monkeypatch, tabs=[DASH_TAB], replies=lambda u: {"status": 401, "type": "basic", "text": "unauthorised"})
-    assert run_with_fake(tmp_path) == "not logged in"
+    assert run_with_fake(tmp_path) == pull.NOT_LOGGED_IN
 
 
 def test_fail_opaqueredirect(monkeypatch, tmp_path):
     fake_chrome(monkeypatch, tabs=[DASH_TAB], replies=lambda u: {"status": 0, "type": "opaqueredirect", "text": ""})
-    assert run_with_fake(tmp_path) == "not logged in"
+    assert run_with_fake(tmp_path) == pull.NOT_LOGGED_IN
 
 
 def test_fail_bad_json(monkeypatch, tmp_path):
@@ -294,3 +297,17 @@ def test_pull_waits_for_a_page_save_and_keeps_its_edit(tmp_path):
     t.join(5)
     it = loops.load(path)["items"]["LOOP-1700000000001-NEW1"]
     assert it["close_msg"] == "my reply" and it["title"] == "fresh"  # both changes kept
+
+
+def test_tab_error_is_retried_once_then_explained(monkeypatch):
+    monkeypatch.setattr(pull.time, "sleep", lambda s: None)
+    calls = {"n": 0}
+    def flaky(url):  # first answer for open-loops throws (tab navigating), the retry works
+        calls["n"] += 1
+        return {"exception": "TypeError: Failed to fetch"} if calls["n"] == 1 else body_for(url)
+    fake_chrome(monkeypatch, tabs=[DASH_TAB], replies=flaky)
+    assert set(pull.cdp_fetch_all()) == set(pull.ROUTES) and calls["n"] == 3
+    fake_chrome(monkeypatch, tabs=[DASH_TAB], replies=lambda u: {"exception": "TypeError: Failed to fetch"})
+    with pytest.raises(pull.PullError) as e:
+        pull.cdp_fetch_all()
+    assert "TypeError: Failed to fetch" in str(e.value) and "Reload the dashboard tab" in str(e.value)
