@@ -170,7 +170,7 @@ export default function App() {
           : route === "loops" ? <Loops st={st} counts={counts} act={act} copy={copy} confirm={confirm} />
           : route === "tasks" ? <Tasks st={st} act={act} />
           : route === "bot" ? <Bot />
-          : route === "today" ? <Today st={st} />
+          : route === "today" ? <Today st={st} act={act} copy={copy} />
           : PROJ_ROUTE[route] ? <Project key={route} name={PROJ_ROUTE[route]} st={st} act={act} />
           : <Drafts k={route as DraftKey} st={st} act={act} copy={copy} confirm={confirm} />}
       </main>

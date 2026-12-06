@@ -1,97 +1,191 @@
+import { useState } from "react";
+import type { Act } from "./App";
 import type { JiraIssue, Loop, State } from "./api";
 import { ROUTINE } from "./Bell";
 import { Icon } from "./icons";
 
-type Row = { k: string; t: string; href?: string; sub?: string; ext?: boolean; tone?: string };
+type Row = { k: string; t: string; href?: string; sub?: string; ext?: boolean; tone?: string; at?: string };
 const localDay = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString("en-CA") : "");
-const hmNow = () => new Date().toTimeString().slice(0, 5);
+const hm = (iso?: string | null) => (iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "");
+const loopRow = (l: Loop, extra = ""): Row => ({ k: l.short_id, t: l.title || l.id, href: `/loops?s=${l.state === "closed" ? "closed" : l.state}`,
+  sub: [l.when, extra].filter(Boolean).join(" · ") });
+const jiraRow = (t: JiraIssue, sub: string): Row => ({ k: t.key, t: t.summary, href: t.url, ext: true, sub });
 
-function List({ title, icon, tone, rows, empty }: { title: string; icon: string; tone: string; rows: Row[]; empty: string }) {
+// A section folds to one line when empty; long lists show 5 until "Show all".
+function Section({ title, icon, tone, rows }: { title: string; icon: string; tone: string; rows: Row[] }) {
+  const [all, setAll] = useState(false);
+  if (!rows.length) return null;
+  const shown = all ? rows : rows.slice(0, 5);
   return (
     <div className="tsub">
       <h4><span className={`ic tone-${tone}`}><Icon name={icon} size={13} /></span>{title}<small>{rows.length}</small></h4>
       <ul className="plist">
-        {rows.slice(0, 12).map((r, i) => (
+        {shown.map((r, i) => (
           <li key={r.k + i} className={r.tone ? `t-${r.tone}` : ""}>
             {r.href ? <a href={r.href} target={r.ext ? "_blank" : undefined} rel="noopener noreferrer"><code>{r.k}</code><span>{r.t}</span></a>
               : <span className="plain"><code>{r.k}</code><span>{r.t}</span></span>}
             {r.sub && <small>{r.sub}</small>}
           </li>
         ))}
-        {!rows.length && <li className="none">{empty}</li>}
-        {rows.length > 12 && <li className="none">and {rows.length - 12} more</li>}
       </ul>
+      {rows.length > 5 && <button className="linkbtn" onClick={() => setAll(!all)}>{all ? "Show less" : `Show all ${rows.length}`}</button>}
     </div>
   );
 }
 
-const loopRow = (l: Loop, extra = ""): Row => ({ k: l.short_id, t: l.title || l.id, href: `/loops?s=${l.state === "closed" ? "closed" : l.state}`,
-  sub: [l.when, extra].filter(Boolean).join(" · ") });
-const jiraRow = (t: JiraIssue, sub: string): Row => ({ k: t.key, t: t.summary, href: t.url, ext: true, sub });
+function AllClear({ names }: { names: string[] }) {
+  return names.length ? <p className="allclear"><Icon name="closed" size={13} /> All clear: {names.join(" · ")}</p> : null;
+}
 
-export default function Today({ st }: { st: State }) {
-  const day = st.today, now = hmNow();
-  const weekday = new Date().getDay() >= 1 && new Date().getDay() <= 5;
+function Ring({ pct, label }: { pct: number; label: string }) {
+  const r = 18, c = 2 * Math.PI * r;
+  return (
+    <svg className={`ring ${pct >= 80 ? "good" : pct >= 40 ? "ok" : "low"}`} width="74" height="74" viewBox="0 0 48 48" role="img" aria-label={label}>
+      <circle cx="24" cy="24" r={r} className="track" />
+      <circle cx="24" cy="24" r={r} className="fill" strokeDasharray={`${(pct / 100) * c} ${c}`} transform="rotate(-90 24 24)" />
+      <text x="24" y="28" textAnchor="middle">{pct}%</text>
+    </svg>
+  );
+}
+
+// Done asks once more before closing the loop (a stray click must not close it).
+function DoneButton({ loop, act }: { loop: Loop; act: Act }) {
+  const [sure, setSure] = useState(false);
+  return sure ? (
+    <span className="confirm-inline">Close {loop.short_id}?
+      <button className="btn sm solid-danger" onClick={() => act("/loops/done", { id: loop.id }, `Marked ${loop.short_id} done`)}>Yes, done</button>
+      <button className="btn sm" onClick={() => setSure(false)}>No</button></span>
+  ) : <button className="btn sm danger" onClick={() => setSure(true)}>Done</button>;
+}
+
+export default function Today({ st, act, copy }: { st: State; act: Act; copy: (t: string) => void }) {
+  const now = new Date(), day = st.today, nowHm = now.toTimeString().slice(0, 5);
+  const weekday = now.getDay() >= 1 && now.getDay() <= 5;
+  const hour = now.getHours();
+  const hello = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
   const open = st.loops.filter((l) => !l.closed);
 
   // ---- what I need to do
-  const urgentLoops = open.filter((l) => l.state === "overdue" || l.state === "today")
-    .map((l) => ({ ...loopRow(l, l.how_to_close ? `how: ${l.how_to_close.split("\n")[0].slice(0, 70)}` : ""), tone: l.state === "overdue" ? "late" : "" }));
-  const ready = open.filter((l) => l.close_msg?.trim()).map((l) => loopRow(l, "close msg written: attach proof, post, press Done"));
-  const jiraTodo = st.jira.issues.filter((t) => t.category !== "done" && ((t.due && t.due <= day) || t.category === "new"))
-    .map((t) => ({ ...jiraRow(t, t.due && t.due < day ? `past due ${t.due}` : t.due === day ? "due today" : t.status), tone: t.due && t.due < day ? "late" : "" }));
-  const routineLeft = (weekday ? ROUTINE : []).filter(([t]) => t >= now).map(([t, who, what]) => ({ k: t, t: `${who}: ${what}` }));
-  const remToday = st.reminders.filter((r) => !r.done && r.at.slice(0, 10) <= day)
-    .map((r) => ({ k: r.at.slice(11), t: r.text, sub: r.at.slice(0, 10) < day ? "from an earlier day" : "", tone: r.at.slice(0, 10) < day ? "late" : "" }));
+  const overdue = open.filter((l) => l.state === "overdue").sort((a, b) => (a.due ?? "").localeCompare(b.due ?? ""));
+  const dueToday = open.filter((l) => l.state === "today");
+  const ready = open.filter((l) => l.close_msg?.trim());
+  const jiraLate = st.jira.issues.filter((t) => t.category !== "done" && t.due && t.due <= day);
+  const jiraTodo = st.jira.issues.filter((t) => t.category === "new" && !(t.due && t.due <= day));
+  const remDue = st.reminders.filter((r) => !r.done && r.at.slice(0, 10) <= day);
 
-  // ---- what is going on
-  const working = st.jira.issues.filter((t) => t.category === "indeterminate").map((t) => jiraRow(t, t.status));
-  const inProgressLoops = open.filter((l) => /progress/i.test(l.status) && l.state !== "overdue" && l.state !== "today").map((l) => loopRow(l, l.status));
+  // Focus now: the three things to do first
+  const focus: { kind: string; title: string; why: string; loop?: Loop; href?: string; ext?: boolean }[] = [
+    ...remDue.filter((r) => r.at.slice(11) <= nowHm).map((r) => ({ kind: "Reminder", title: r.text, why: `was due ${r.at.slice(11)}` })),
+    ...overdue.map((l) => ({ kind: `Loop ${l.short_id}`, title: l.title || l.id, why: l.when, loop: l })),
+    ...jiraLate.map((t) => ({ kind: t.key, title: t.summary, why: t.due === day ? "due today" : `past due ${t.due}`, href: t.url, ext: true })),
+    ...dueToday.map((l) => ({ kind: `Loop ${l.short_id}`, title: l.title || l.id, why: "due today", loop: l })),
+  ].slice(0, 3);
+
+  // ---- going on
+  const working = st.jira.issues.filter((t) => t.category === "indeterminate");
+  const loopsInProgress = open.filter((l) => /progress/i.test(l.status) && l.state !== "overdue" && l.state !== "today");
   const prs: Row[] = Object.entries(st.repos ?? {}).flatMap(([proj, r]) =>
     r.open.map((p) => ({ k: `#${p.number}`, t: p.title, href: p.url, ext: true, sub: `${proj} · ${p.branch}` })));
-  const pend = (st.pending_actions ?? []).map((a) => ({ k: "Apply?", t: a.type.replace(/_/g, " "), href: `/bot?c=${a.sid}`, sub: "WA Bot change waiting for you" }));
+  const pend: Row[] = (st.pending_actions ?? []).map((a) => ({ k: "Apply?", t: a.type.replace(/_/g, " "), href: `/bot?c=${a.sid}`, sub: "WA Bot change waiting" }));
 
-  // ---- what I have done today
-  const doneLoops = st.loops.filter((l) => l.closed && (localDay(l.closed_on) === day || localDay(l.closed_at) === day)).map((l) => loopRow(l, "closed"));
-  const doneJira = st.jira.issues.filter((t) => localDay(t.resolved) === day).map((t) => jiraRow(t, "Done"));
-  const merged: Row[] = Object.entries(st.repos ?? {}).flatMap(([proj, r]) =>
-    r.merged.filter((p) => localDay(p.merged) === day).map((p) => ({ k: `#${p.number}`, t: p.title, href: p.url, ext: true, sub: `${proj} · merged` })));
-  const drafts: Row[] = (["bha", "jira", "stacx"] as const).flatMap((k) =>
-    st.drafts[k].sections.filter((s) => s.generated && localDay(new Date(s.generated * 1000).toISOString()) === day)
-      .map((s) => ({ k: k.toUpperCase(), t: s.title, href: `/${k}`, sub: "draft written" })));
-  const edits = st.today_changes.filter((c) => c.kind === "item" && c.op === "update").length;
+  // ---- done today (with times, newest first)
+  const doneRows: Row[] = [
+    ...st.loops.filter((l) => l.closed && (localDay(l.closed_on) === day || localDay(l.closed_at) === day))
+      .map((l) => ({ ...loopRow(l, "closed"), at: l.closed_on || l.closed_at || "" })),
+    ...st.jira.issues.filter((t) => localDay(t.resolved) === day).map((t) => ({ ...jiraRow(t, "Jira Done"), at: t.resolved ?? "" })),
+    ...Object.entries(st.repos ?? {}).flatMap(([proj, r]) => r.merged.filter((p) => localDay(p.merged) === day)
+      .map((p) => ({ k: `#${p.number}`, t: p.title, href: p.url, ext: true, sub: `${proj} · merged`, at: p.merged ?? "" }))),
+    ...(["bha", "jira", "stacx"] as const).flatMap((k) => st.drafts[k].sections
+      .filter((s) => s.generated && localDay(new Date(s.generated * 1000).toISOString()) === day)
+      .map((s) => ({ k: k.toUpperCase(), t: s.title, href: `/${k}`, sub: "draft written", at: new Date((s.generated ?? 0) * 1000).toISOString() }))),
+  ].sort((a, b) => (b.at ?? "").localeCompare(a.at ?? "")).map((r) => ({ ...r, sub: `${hm(r.at)} · ${r.sub}` }));
 
-  const todoN = urgentLoops.length + jiraTodo.filter((r) => r.tone === "late").length + remToday.length;
+  // ---- timeline: routine + reminders for today
+  const timeline = [
+    ...(weekday ? ROUTINE : []).map(([t, who, what]) => ({ t, label: `${who}: ${what}`, kind: "routine" })),
+    ...st.reminders.filter((r) => !r.done && r.at.slice(0, 10) === day).map((r) => ({ t: r.at.slice(11), label: r.text, kind: "reminder" })),
+  ].sort((a, b) => a.t.localeCompare(b.t));
+  const nextIdx = timeline.findIndex((x) => x.t >= nowHm);
+
+  const needN = overdue.length + dueToday.length + jiraLate.length + remDue.length;
+  const doneN = doneRows.length;
+  const pct = needN + doneN ? Math.round((doneN / (needN + doneN)) * 100) : 100;
   const ask = encodeURIComponent("Look at today: what should I do first, what is going on, and what have I done? Short plan please.");
 
+  const doRows: [string, string, string, Row[]][] = [
+    ["Loops overdue", "overdue", "red", overdue.map((l) => ({ ...loopRow(l, l.how_to_close ? `how: ${l.how_to_close.split("\n")[0].slice(0, 60)}` : ""), tone: "late" }))],
+    ["Loops due today", "today", "today", dueToday.map((l) => loopRow(l))],
+    ["Ready to close", "closed", "teal", ready.map((l) => loopRow(l, "attach proof, post, press Done"))],
+    ["Jira due or past due", "jira", "red", jiraLate.map((t) => ({ ...jiraRow(t, t.due === day ? "due today" : `past due ${t.due}`), tone: "late" }))],
+    ["Jira to start", "jira", "blue", jiraTodo.map((t) => jiraRow(t, t.status))],
+    ["Reminders", "bell", "urgent", remDue.map((r) => ({ k: r.at.slice(11), t: r.text, tone: r.at.slice(0, 10) < day ? "late" : "" }))],
+  ];
+  const goRows: [string, string, string, Row[]][] = [
+    ["Jira in progress", "jira", "urgent", working.map((t) => jiraRow(t, t.status))],
+    ["Loops in progress", "loops", "teal", loopsInProgress.map((l) => loopRow(l, l.status))],
+    ["Open pull requests", "external", "violet", prs],
+    ["Waiting for your Apply", "edit", "blue", pend],
+  ];
+
   return (
-    <div className="page">
-      <div className="head">
-        <div><span className="eyebrow">About today</span>
-          <h1>{new Date().toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })}</h1>
-          <p className="sub">{todoN} thing{todoN === 1 ? "" : "s"} need you now · {working.length} task{working.length === 1 ? "" : "s"} in progress ·
-            {" "}{doneLoops.length + doneJira.length + merged.length + drafts.length} done today{edits ? ` · ${edits} loop edits` : ""}</p></div>
+    <div className="page today">
+      <div className="today-head">
+        <Ring pct={pct} label={`${pct}% of today's list done`} />
+        <div className="th-txt">
+          <span className="eyebrow">About today · {now.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })}</span>
+          <h1>{hello}, Kavin</h1>
+          <p className="sub"><b>{needN}</b> need you · <b>{working.length}</b> in progress · <b>{doneN}</b> done today</p>
+        </div>
         <a className="btn primary" href={`/bot?ask=${ask}`}><Icon name="slack" size={14} /> Ask WA Bot for a plan</a>
       </div>
+
+      <section className="panel focus">
+        <h3>Focus now</h3>
+        {!focus.length && <p className="allclear"><Icon name="closed" size={14} /> Nothing urgent. Pick something from "Ready to close" or "Jira to start".</p>}
+        <div className="focus-grid">
+          {focus.map((f, i) => (
+            <div key={i} className="focus-card">
+              <span className="fnum">{i + 1}</span>
+              <div className="ftxt"><small>{f.kind} · {f.why}</small><b>{f.title}</b>
+                {f.loop?.how_to_close && <p>{f.loop.how_to_close.split("\n")[0].slice(0, 120)}</p>}</div>
+              <div className="row tight">
+                {f.loop && <a className="btn sm" href={`/loops?s=${f.loop.state}`}>Open</a>}
+                {f.loop?.close_msg && <button className="btn sm" onClick={() => copy(f.loop!.close_msg)}>Copy close msg</button>}
+                {f.loop && <DoneButton loop={f.loop} act={act} />}
+                {f.href && <a className="btn sm" href={f.href} target={f.ext ? "_blank" : undefined} rel="noopener noreferrer">Open</a>}
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {timeline.length > 0 && (
+        <section className="panel tl">
+          <h3>Today's timeline</h3>
+          <div className="tl-row">
+            {timeline.map((x, i) => (
+              <div key={i} className={`tl-item ${x.kind}${x.t < nowHm ? " past" : ""}${i === nextIdx ? " next" : ""}`}>
+                {i === nextIdx && <span className="now">now</span>}
+                <b>{x.t}</b><span>{x.label}</span>
+              </div>
+            ))}
+            {nextIdx === -1 && <div className="tl-item next"><span className="now">now</span><b>{nowHm}</b><span>Day's list done</span></div>}
+          </div>
+        </section>
+      )}
+
       <div className="today-grid">
         <section className="panel psec s-overdue"><h3>What I need to do</h3>
-          <List title="Loops overdue or due today" icon="overdue" tone="red" rows={urgentLoops} empty="Nothing overdue or due today." />
-          <List title="Ready to close" icon="closed" tone="teal" rows={ready} empty="No loop has a close msg waiting." />
-          <List title="Jira: past due or to do" icon="jira" tone="blue" rows={jiraTodo} empty="Nothing in Jira needs starting." />
-          <List title="Routine still left today" icon="today" tone="today" rows={routineLeft} empty={weekday ? "Routine done for today." : "Weekend: no routine."} />
-          <List title="Reminders" icon="bell" tone="urgent" rows={remToday} empty="No reminders due today." />
+          {doRows.map(([t, i, tone, rows]) => <Section key={t} title={t} icon={i} tone={tone} rows={rows} />)}
+          <AllClear names={doRows.filter(([, , , r]) => !r.length).map(([t]) => t)} />
         </section>
         <section className="panel psec s-today"><h3>What's going on</h3>
-          <List title="Jira in progress" icon="jira" tone="urgent" rows={working} empty="No Jira task in progress." />
-          <List title="Loops in progress" icon="loops" tone="teal" rows={inProgressLoops} empty="No other loop marked in progress." />
-          <List title="Open pull requests" icon="external" tone="violet" rows={prs} empty="No open pull requests." />
-          <List title="Waiting for your Apply" icon="edit" tone="blue" rows={pend} empty="No WA Bot change waiting." />
+          {goRows.map(([t, i, tone, rows]) => <Section key={t} title={t} icon={i} tone={tone} rows={rows} />)}
+          <AllClear names={goRows.filter(([, , , r]) => !r.length).map(([t]) => t)} />
         </section>
         <section className="panel psec s-later"><h3>What I've done today</h3>
-          <List title="Loops and watches closed" icon="closed" tone="green" rows={doneLoops} empty="None closed yet today." />
-          <List title="Jira tasks done" icon="jira" tone="green" rows={doneJira} empty="No Jira task finished yet today." />
-          <List title="Pull requests merged" icon="external" tone="violet" rows={merged} empty="No PR merged today." />
-          <List title="Drafts written" icon="bha" tone="brown" rows={drafts} empty="No draft written yet today." />
+          <Section title="Done, newest first" icon="closed" tone="green" rows={doneRows} />
+          {!doneRows.length && <p className="allclear">Nothing closed yet today. Closing one "Ready to close" loop is a quick win.</p>}
         </section>
       </div>
     </div>

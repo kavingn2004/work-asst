@@ -408,3 +408,21 @@ a.bell-row:hover { background: var(--panel2); }
 .step-n { font-size: 11.5px; color: var(--mut); }
 .tag.kind { border-color: var(--violet); color: var(--violet); }
 .t-ready { --t: #0d9488; }
+
+.today-head { display: flex; align-items: center; gap: 18px; margin-bottom: 16px; flex-wrap: wrap; }
+.today-head .th-txt { flex: 1; min-width: 220px; } .today-head h1 { font-size: 28px; margin: 2px 0; } .today-head .sub { margin: 0; }
+.focus { margin-bottom: 16px; border-top: 4px solid var(--acc); }
+.focus-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 8px; }
+.focus-card { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; padding: 12px; border: 1px solid var(--bd); border-radius: 12px; background: var(--panel2); }
+.focus-card .row { grid-column: 2; }
+.fnum { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--acc); color: #fff; font-weight: 700; }
+.ftxt small { display: block; color: var(--mut); font-size: 11.5px; } .ftxt b { display: block; font-size: 13.5px; line-height: 1.35; }
+.ftxt p { margin: 4px 0 0; font-size: 12px; color: var(--mut); }
+.tl { margin-bottom: 16px; } .tl-row { display: flex; gap: 8px; overflow-x: auto; padding: 18px 2px 4px; }
+.tl-item { position: relative; flex: 0 0 auto; min-width: 140px; max-width: 200px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--bd);
+  background: var(--panel2); font-size: 12px; display: grid; gap: 2px; }
+.tl-item b { font-variant-numeric: tabular-nums; } .tl-item span { color: var(--mut); }
+.tl-item.reminder { border-color: var(--amber); } .tl-item.past { opacity: .45; } .tl-item.next { border-color: var(--acc); box-shadow: 0 0 0 2px color-mix(in srgb, var(--acc) 25%, transparent); }
+.tl-item .now { position: absolute; top: -16px; left: 8px; font-size: 10.5px; font-weight: 700; color: var(--acc); text-transform: uppercase; }
+.allclear { display: flex; align-items: center; gap: 6px; margin: 12px 0 0; font-size: 12.5px; color: var(--mut); }
+.btn.solid-danger { background: var(--red); border-color: var(--red); color: #fff; }
