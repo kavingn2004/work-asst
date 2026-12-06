@@ -502,6 +502,7 @@ function Tasks({ st, act }: { st: State; act: Act }) {
               <div className="row tight"><span className="pill">{t.status}</span><span className="sid">{t.key}</span>
                 {proj === "All" && <span className="tag">{projectOf(t) === "Other" ? t.project_name || t.project : projectOf(t)}</span>}
                 {(t.types ?? []).map((x) => <span key={x} className="tag kind">{x}</span>)}
+                {t.reporter && t.assignee && t.reporter !== t.assignee && <span className="tag by">created by {t.reporter.split(" ")[0]}</span>}
                 {t.priority && <span className="tag">{t.priority}</span>}</div>
               <h2>{t.summary}</h2>
               <div className="stamps">
