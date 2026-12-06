@@ -40,9 +40,13 @@ def test_adf_text_and_jira_issue(monkeypatch):
     assert sources.adf_text(adf) == "Wire the @Madhan IR.\n- pin 11\n"
     monkeypatch.setattr(sources.jira, "read_env", lambda: {"JIRA_SITE": "https://x.atlassian.net", "JIRA_EMAIL": "a@b.c", "JIRA_TOKEN": "t"})
     body = {"fields": {"summary": "Wiring", "status": {"name": "To Do"}, "description": adf,
-                       "comment": {"comments": [{"author": {"displayName": "Kavin"}, "created": "2026-12-04T20:00", "body": adf}]}}}
+                       "comment": {"comments": [{"author": {"displayName": "Kavin"}, "created": "2026-12-04T20:00", "body": adf}]},
+                       "attachment": [{"filename": "form.png", "mimeType": "image/png", "size": 204800, "author": {"displayName": "Kavin"},
+                                       "created": "2026-12-04T19:00:00.000+0530", "content": "https://x.atlassian.net/att/1"}]}}
     got = sources.jira_issue("bha-459", opener=lambda req, timeout: io.BytesIO(json.dumps(body).encode()))
     assert got["key"] == "BHA-459" and got["status"] == "To Do" and got["comments"][0].startswith("Kavin 2026-12-04T20:00: Wire")
+    assert got["attachments"] == [{"file": "form.png", "type": "image/png", "kb": 200, "by": "Kavin",
+                                   "added": "2026-12-04T19:00", "link": "https://x.atlassian.net/att/1"}]
     with pytest.raises(ValueError):
         sources.jira_issue("not a key")
 

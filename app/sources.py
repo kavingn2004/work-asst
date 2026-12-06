@@ -159,7 +159,7 @@ def jira_move(key, to, opener=urllib.request.urlopen):
 
 def jira_issue(key, opener=urllib.request.urlopen):
     key = _key(key)
-    q = urllib.parse.urlencode({"fields": "summary,status,description,comment,duedate,parent,labels,created,updated,resolutiondate,assignee"})
+    q = urllib.parse.urlencode({"fields": "summary,status,description,comment,duedate,parent,labels,created,updated,resolutiondate,assignee,attachment"})
     f = _jira(f"issue/{key}?{q}", opener=opener)["fields"]
     comments = (f.get("comment") or {}).get("comments", [])
     return {"key": key, "summary": f.get("summary"), "status": (f.get("status") or {}).get("name"),
@@ -167,6 +167,10 @@ def jira_issue(key, opener=urllib.request.urlopen):
             "parent": ((f.get("parent") or {}).get("fields") or {}).get("summary"), "labels": f.get("labels"),
             "created": f.get("created"), "updated": f.get("updated"), "resolved": f.get("resolutiondate"),
             "description": _clip(adf_text(f.get("description")).strip(), 8000),
+            # files attached to the task (screenshots, PDFs …): metadata and a link, not the file itself
+            "attachments": [{"file": a.get("filename"), "type": a.get("mimeType"), "kb": round((a.get("size") or 0) / 1024),
+                             "by": (a.get("author") or {}).get("displayName"), "added": (a.get("created") or "")[:16],
+                             "link": a.get("content")} for a in f.get("attachment") or []],
             "comments": [f"{(c.get('author') or {}).get('displayName')} {c.get('created', '')[:16]}: {_clip(adf_text(c.get('body')).strip(), 1500)}"
                          for c in comments][-15:]}
 

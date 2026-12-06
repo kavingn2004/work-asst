@@ -181,7 +181,7 @@ TOOLS = {
                      {"loop_or_url": S}, ["loop_or_url"]),
     "slack_channel": (sources.slack_channel, "Recent messages of a Slack channel (BHA workspace), by id (C0BN30RU3UK = Kavin's workflow-logs) or name. Slow.",
                       {"channel": S}, ["channel"]),
-    "jira_issue": (sources.jira_issue, "One Jira task in full, live from Jira: description, comments, status, parent, labels. key like BHA-459.",
+    "jira_issue": (sources.jira_issue, "One Jira task in full, live from Jira: description, comments, attachments (file name, type, size, who, when), status, parent, labels. key like BHA-459.",
                    {"key": S}, ["key"]),
     "repo_log": (sources.repo_log, "Latest commits of a project's repo (develop branch). project: VFARM (bhavfarm), VFARM EDGE (vfarm-edge), RAG (bharag). path: limit to a folder or file.",
                  {"project": S, "n": I, "path": S}, ["project"]),
