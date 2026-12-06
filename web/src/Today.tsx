@@ -248,7 +248,7 @@ export default function Today({ st, act, copy }: { st: State; act: Act; copy: (t
       )}
 
       <div className="today-grid">
-        <section className="panel psec s-overdue"><h3>What need to do</h3>
+        <section className="panel psec s-overdue"><h3>What's need to do</h3>
           {doRows.map(([t, i, tone, rows]) => <Section key={t} title={t} icon={i} tone={tone} rows={rows} />)}
           <AllClear names={doRows.filter(([, , , r]) => !r.length).map(([t]) => t)} />
         </section>
@@ -256,7 +256,7 @@ export default function Today({ st, act, copy }: { st: State; act: Act; copy: (t
           {goRows.map(([t, i, tone, rows]) => <Section key={t} title={t} icon={i} tone={tone} rows={rows} />)}
           <AllClear names={goRows.filter(([, , , r]) => !r.length).map(([t]) => t)} />
         </section>
-        <section className="panel psec s-later"><h3>What done today</h3>
+        <section className="panel psec s-later"><h3>What's done today</h3>
           <Section title="Done, newest first" icon="closed" tone="green" rows={doneRows} />
           {!doneRows.length && <p className="allclear">Nothing closed yet today. Closing one "Ready to close" loop is a quick win.</p>}
         </section>
