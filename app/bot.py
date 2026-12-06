@@ -177,6 +177,33 @@ def send(cid, text, popen=subprocess.Popen, wait=False, files=()):
     return cid
 
 
+def target(a):
+    """What an action changes: two pending actions with the same target are versions of one change."""
+    x = a["args"]
+    if a["type"] == "add_draft":
+        return ("draft", x.get("tab"), (x.get("body") or "").strip()[:80])
+    if a["type"] in ("set_close_msg", "set_due", "mark_done", "edit_loop"):
+        return ("loop", x.get("id"), a["type"] if a["type"] != "edit_loop" else ",".join(sorted(x.get("fields", {}))))
+    if a["type"] == "move_jira":
+        return ("jira", x.get("key"))
+    if a["type"] == "update_project":
+        return ("project", x.get("name"))
+    return (a["type"], a["id"])
+
+
+def supersede(applied):
+    """Mark older pending versions of the same change as replaced (same chat, same target)."""
+    t = target(applied)
+    for o in db.get_all("action").values():
+        same_draft = applied["type"] == "add_draft" and o["type"] == "add_draft" and \
+            (o["args"].get("title") == applied["args"].get("title") or target(o) == t)
+        if o["status"] == "pending" and o["id"] != applied["id"] and o["sid"] == applied["sid"] and \
+                (same_draft or (o["type"] == applied["type"] and target(o) == t) or
+                 (t[0] == "loop" and target(o)[:2] == t[:2] and o["type"] == "set_close_msg" and applied["type"] == "set_close_msg")):
+            o.update(status="superseded", decided=now(), by=applied["id"])
+            db.put_doc("action", o["id"], o)
+
+
 def apply_action(aid, decision):
     """decision 'apply' runs the queued change; 'discard' drops it. Each action is used once."""
     with db.tx():
@@ -211,4 +238,6 @@ def apply_action(aid, decision):
             raise ValueError("decision must be apply or discard")
         a.update(status="applied" if decision == "apply" else "discarded", decided=now())
         db.put_doc("action", aid, a)
+        if decision == "apply":
+            supersede(a)
     return a

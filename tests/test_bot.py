@@ -101,3 +101,17 @@ def test_send_with_file_puts_path_in_prompt():
             self.stdin = type("W", (), {"write": lambda _s, t: seen.setdefault("prompt", t), "close": lambda _s: None})()
     cid = bot.send(None, "what is this?", popen=Echo, wait=True, files=[f])
     assert str(uploads.path_of(f["file"])) in seen["prompt"] and bot.get_chat(cid)["messages"][0]["files"][0]["name"] == "shot.png"
+
+
+def test_apply_replaces_older_versions_only():
+    loops.save({"meta": {"version": 1}, "items": {"LOOP-1700000000001-ABCD": dict(loops._blank("LOOP-1700000000001-ABCD", "loop", "dashboard", "x"))}})
+    botmcp.SID = "s3"
+    v1 = botmcp.t_propose_set_close_msg("ABCD", "first try")["proposed"]
+    v2 = botmcp.t_propose_set_close_msg("ABCD", "second try")["proposed"]
+    d1 = botmcp.t_propose_add_draft("bha", "Reply to Jason", "Hi Jason, v1")["proposed"]
+    d2 = botmcp.t_propose_add_draft("bha", "Reply to Jason", "Hi Jason, v2")["proposed"]
+    other = botmcp.t_propose_add_draft("bha", "Note to Madhan", "Hi Madhan")["proposed"]
+    bot.apply_action(v2, "apply")
+    bot.apply_action(d2, "apply")
+    st = {k: v["status"] for k, v in db.get_all("action").items()}
+    assert st[v1] == "superseded" and st[d1] == "superseded" and st[other] == "pending"

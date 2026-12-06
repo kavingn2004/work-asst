@@ -99,9 +99,10 @@ export default function App() {
         .then((h) => { if (mine && !h.includes(mine)) location.reload(); }).catch(() => {});
     };
     addEventListener("focus", onFocus);  // drafts are written by other tools; refresh on return
+    addEventListener("wa:reload", load);  // a page part changed data (e.g. WA Bot Apply)
     const tick = setInterval(onFocus, 60000);  // also while the tab stays in front
     return () => { removeEventListener("wa:nav", on); removeEventListener("popstate", on); document.removeEventListener("click", click);
-      removeEventListener("focus", onFocus); clearInterval(tick); };
+      removeEventListener("focus", onFocus); removeEventListener("wa:reload", load); clearInterval(tick); };
   }, [load]);
   useEffect(() => {
     if (theme) document.documentElement.dataset.theme = theme;

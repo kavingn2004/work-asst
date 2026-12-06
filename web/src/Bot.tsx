@@ -3,7 +3,7 @@ import { post, upload, type UploadedFile } from "./api";
 import { Icon } from "./icons";
 
 interface Msg { role: "user" | "bot"; text: string; at: string; steps?: string[]; actions?: string[]; error?: boolean; files?: UploadedFile[] }
-interface Action { id: string; type: string; args: Record<string, any>; why: string; status: "pending" | "applied" | "discarded" }
+interface Action { id: string; type: string; args: Record<string, any>; why: string; status: "pending" | "applied" | "discarded" | "superseded" }
 interface Chat { id: string; title: string; updated: string; messages: Msg[]; actions: Record<string, Action>; running: boolean; live_steps: string[]; started: number | null }
 interface ChatRow { id: string; title: string; updated: string }
 
@@ -72,6 +72,7 @@ function ActionCard({ a, done }: { a: Action; done: () => void }) {
     try { await post("/bot/action", { id: a.id, decision: d }); } catch (e) { setFail(String(e)); }
     setBusy(false);
     done();
+    dispatchEvent(new Event("wa:reload"));  // bell and Today page update now, not at the next minute
   };
   const x = a.args;
   const preview = a.type === "add_draft" ? `${x.tab.toUpperCase()} tab · ${x.title}\n\n${x.body}`
@@ -82,7 +83,7 @@ function ActionCard({ a, done }: { a: Action; done: () => void }) {
   return (
     <div className={`act ${a.status}`}>
       <div className="act-h"><Icon name="edit" size={14} /><b>{LABEL[a.type] ?? a.type}</b>
-        <span className={`act-s ${a.status}`}>{a.status === "pending" ? "waiting for you" : a.status}</span></div>
+        <span className={`act-s ${a.status}`}>{a.status === "pending" ? "waiting for you" : a.status === "superseded" ? "replaced by a newer version" : a.status}</span></div>
       {a.why && <small className="act-why">{a.why}</small>}
       <pre>{preview}</pre>
       {fail && <small className="act-fail">{fail}</small>}
