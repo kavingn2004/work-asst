@@ -5,6 +5,7 @@ never become a command option or leave the repo (no leading "-", no "..").
 """
 import base64
 import json
+import os
 import re
 import subprocess
 import time
@@ -155,6 +156,25 @@ def jira_move(key, to, opener=urllib.request.urlopen):
         raise ValueError(f"{key} cannot move to {to!r} from its current status")
     _jira(f"issue/{_key(key)}/transitions", {"transition": {"id": hits[0]["id"]}}, opener)
     return hits[0]
+
+
+def jira_attach(key, name, data, mime="application/octet-stream", opener=urllib.request.urlopen):
+    """Upload one file to a Jira task. Called only after the owner confirms on the page."""
+    env = jira.read_env()
+    if not env.get("JIRA_TOKEN"):
+        raise ValueError("Jira is not connected (no key saved)")
+    auth = base64.b64encode(f"{env['JIRA_EMAIL']}:{env['JIRA_TOKEN']}".encode()).decode()
+    boundary = "wa" + base64.b16encode(os.urandom(8)).decode()
+    safe = re.sub(r'["\r\n]', "_", name)
+    body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{safe}\"\r\n"
+            f"Content-Type: {mime}\r\n\r\n").encode() + data + f"\r\n--{boundary}--\r\n".encode()
+    req = urllib.request.Request(f"{env['JIRA_SITE'].rstrip('/')}/rest/api/3/issue/{_key(key)}/attachments", data=body,
+                                 method="POST", headers={"Authorization": f"Basic {auth}", "Accept": "application/json",
+                                                         "X-Atlassian-Token": "no-check",
+                                                         "Content-Type": f"multipart/form-data; boundary={boundary}"})
+    with opener(req, timeout=60) as r:
+        out = json.loads(r.read() or b"[]")
+    return [{"file": a.get("filename"), "kb": round((a.get("size") or 0) / 1024)} for a in out]
 
 
 def jira_issue(key, opener=urllib.request.urlopen):

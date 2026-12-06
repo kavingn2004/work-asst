@@ -273,3 +273,20 @@ def test_project_summary_edit(srv):
     assert st["projects"]["RAG"]["about"] == ""
     assert post_edit(project="NOPE", about="x") == 400
     assert post_edit(project="VFARM", secret="x") == 400
+
+
+def test_loop_proof_upload_and_view(srv):
+    base, tmp = srv
+    body = (b'--B\r\nContent-Disposition: form-data; name="id"\r\n\r\nLOOP-1700000000001-SYN1\r\n'
+            b'--B\r\nContent-Disposition: form-data; name="file"; filename="proof.txt"\r\nContent-Type: text/plain\r\n\r\nok\r\n--B--\r\n')
+    req = urllib.request.Request(base + "/loops/proof", data=body, headers={"Content-Type": "multipart/form-data; boundary=B"})
+    with pytest.raises(urllib.error.HTTPError) as e:
+        urllib.request.urlopen(req)                                   # no X-WA: refused
+    assert e.value.code == 403
+    req.add_header("X-WA", "1")
+    with urllib.request.urlopen(req) as r:
+        (saved,) = json.loads(r.read())
+    assert items(tmp)["LOOP-1700000000001-SYN1"]["proof"][0]["name"] == "proof.txt"
+    assert get(base + "/files/" + saved["file"])[2] == b"ok"
+    with pytest.raises(urllib.error.HTTPError):
+        get(base + "/files/../../.env")

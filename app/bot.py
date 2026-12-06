@@ -15,7 +15,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from app import db, drafts, loops, projects
+from app import db, drafts, loops, projects, uploads
 
 ROOT = Path(__file__).resolve().parent.parent
 CLAUDE = os.environ.get("WA_CLAUDE", "claude")
@@ -40,6 +40,8 @@ Rules:
 - Moving a Jira task (propose_move_jira) is the only change that reaches outside work asst, and only after Kavin presses
   Apply. Nothing is ever sent to Slack or the dashboard. Check jira_transitions first when unsure of the status name.
 - Drafts follow Kavin's formats (check-ins, close messages) from his instructions. Simple English, short sentences.
+- Files Kavin attaches are listed in his message; open them with the Read tool (images, PDFs, text). You cannot read
+  any other file.
 - Keep answers short: lists over paragraphs."""
 
 
@@ -80,8 +82,19 @@ def _step(event):
     return out
 
 
-def command(cid, claude_sid, first, mcp_cfg):
-    cmd = [CLAUDE, "-p", "--output-format", "stream-json", "--verbose", "--tools", "",
+def workdir(chat):
+    """Where Claude runs. New chats run inside data/uploads/bot with the Read tool, so they can open attached files
+    there and nothing else (Read outside the working folder needs a permission that -p mode never grants).
+    Chats from before attachments keep their old folder (their Claude session lives there) and get no Read tool."""
+    if chat.get("cwd") == "uploads":
+        d = uploads.UPLOADS / "bot"
+        d.mkdir(parents=True, exist_ok=True)
+        return d, "Read"
+    return ROOT, ""
+
+
+def command(cid, claude_sid, first, mcp_cfg, tools=""):
+    cmd = [CLAUDE, "-p", "--output-format", "stream-json", "--verbose", "--tools", tools,
            "--mcp-config", mcp_cfg, "--strict-mcp-config", "--allowedTools", "mcp__wa",
            "--append-system-prompt", SYSTEM]
     return cmd + (["--session-id", claude_sid] if first else ["--resume", claude_sid])
@@ -97,7 +110,8 @@ def _run(cid, text, popen=subprocess.Popen):
         cfg = f.name
     reply, error = "", ""
     try:
-        p = popen(command(cid, chat["claude_session"], first, cfg), cwd=str(ROOT), stdin=subprocess.PIPE,
+        cwd, tools = workdir(chat)
+        p = popen(command(cid, chat["claude_session"], first, cfg, tools), cwd=str(cwd), stdin=subprocess.PIPE,
                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         timer = threading.Timer(TIMEOUT, p.kill)
         timer.start()
@@ -131,24 +145,32 @@ def _run(cid, text, popen=subprocess.Popen):
     RUNS.pop(cid, None)
 
 
-def send(cid, text, popen=subprocess.Popen, wait=False):
-    """Add the owner's message and start Claude on it. Returns the chat id. ValueError if busy or empty."""
+def send(cid, text, popen=subprocess.Popen, wait=False, files=()):
+    """Add the owner's message (and attached files, already saved under data/uploads/bot) and start Claude on it.
+    Returns the chat id. ValueError if busy or empty."""
     text = (text or "").strip()
-    if not text:
+    files = [f for f in files if f.get("file", "").startswith("bot/")]
+    if not text and not files:
         raise ValueError("empty message")
+    prompt = text or "Look at the attached file(s)."
+    if files:
+        prompt += "\n\nAttached files (open them with the Read tool):\n" + "\n".join(
+            f"- {uploads.path_of(f['file'])}  ({f['name']}, {f['type']})" for f in files)
     with LOCK:
         if cid and cid in RUNS:
             raise ValueError("the bot is still answering this chat")
         chat = db.get_doc("chat", cid)[0] if cid else None
         if not chat:
             cid = uuid.uuid4().hex[:12]
-            chat = {"id": cid, "title": text[:60], "created": now(), "updated": now(),
-                    "claude_session": str(uuid.uuid4()), "messages": []}
-        chat["messages"].append({"role": "user", "text": text, "at": now()})
+            chat = {"id": cid, "title": (text or files[0]["name"])[:60], "created": now(), "updated": now(),
+                    "claude_session": str(uuid.uuid4()), "messages": [], "cwd": "uploads"}
+        if files and chat.get("cwd") != "uploads":
+            raise ValueError("attach files in a new chat (this chat started before attachments existed)")
+        chat["messages"].append({"role": "user", "text": text, "at": now(), "files": files})
         chat["updated"] = now()
         db.put_doc("chat", cid, chat)
         RUNS[cid] = {"steps": [], "started": time.time()}
-    t = threading.Thread(target=_run, args=(cid, text, popen), daemon=True)
+    t = threading.Thread(target=_run, args=(cid, prompt, popen), daemon=True)
     t.start()
     if wait:
         t.join()

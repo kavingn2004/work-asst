@@ -33,6 +33,7 @@ export interface Loop {
   how_to_close: string;
   close_msg: string;
   closed: boolean;
+  proof?: UploadedFile[];  // proof files kept with the loop
   closed_at?: string | null;  // when it went to Done here (Done button or the pull that saw it closed)
   closed_on?: string | null;  // the dashboard's own close time
   raised?: string | null;
@@ -100,6 +101,18 @@ export async function getState(): Promise<State> {
 }
 
 // The Python server's existing form routes; X-WA makes them answer 204 instead of a redirect.
+export interface UploadedFile { name: string; file: string; size: number; type: string; at: string; drive?: string | null }
+
+// multipart upload to one of the page's upload routes; returns the server's JSON.
+export async function upload(path: string, files: File[], fields: Record<string, string> = {}): Promise<any> {
+  const fd = new FormData();
+  Object.entries(fields).forEach(([k, v]) => fd.append(k, v));
+  files.forEach((f) => fd.append("file", f, f.name));
+  const r = await fetch(path, { method: "POST", headers: { "X-WA": "1" }, body: fd });
+  if (!r.ok) throw new Error((await r.text()).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 200) || `error ${r.status}`);
+  return r.json();
+}
+
 export async function post(path: string, form: Record<string, string>): Promise<void> {
   const r = await fetch(path, {
     method: "POST",

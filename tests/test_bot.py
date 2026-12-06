@@ -10,10 +10,11 @@ from app import bot, botmcp, db, drafts, loops
 class FakeClaude:
     """Stands in for `claude -p`: reads the chat id from the MCP config like the real tool server, proposes a draft,
     prints stream-json."""
-    calls = []
+    calls, cwds = [], []
 
     def __init__(self, cmd, **kw):
         FakeClaude.calls.append(cmd)
+        FakeClaude.cwds.append(kw.get("cwd", ""))
         cfg = json.load(open(cmd[cmd.index("--mcp-config") + 1]))
         botmcp.SID = cfg["mcpServers"]["wa"]["env"]["WA_BOT_SID"]
         botmcp.t_propose_add_draft("bha", "Test draft", "hello", "asked")
@@ -42,7 +43,8 @@ def test_tools_list_and_read():
 def test_send_runs_cli_with_only_our_tools_and_apply():
     cid = bot.send(None, "make a draft", popen=FakeClaude, wait=True)
     cmd = FakeClaude.calls[-1]
-    assert cmd[cmd.index("--tools") + 1] == "" and "--strict-mcp-config" in cmd and "--session-id" in cmd
+    assert cmd[cmd.index("--tools") + 1] == "Read" and "--strict-mcp-config" in cmd and "--session-id" in cmd
+    assert FakeClaude.cwds[-1].endswith("uploads/bot")          # Read works only inside the uploads folder
     m = bot.get_chat(cid)["messages"][-1]
     assert m["role"] == "bot" and "Apply" in m["text"] and m["steps"] == ["propose_add_draft(tab=bha)"]
     (aid,) = m["actions"]
@@ -76,3 +78,26 @@ def test_edit_loop_how_to_close():
     assert it["how_to_close"] == "1. flash\n2. test" and it["due"] == "2026-12-07"
     with pytest.raises(ValueError):
         botmcp.t_propose_edit_loop("FWSU", {"title": "x"})                          # not an owner field
+
+
+def test_uploads_names_paths_and_multipart():
+    from app import uploads
+    info = uploads.save("bot", "../../etc/pass wd.png", b"x")
+    assert info["name"] == "pass wd.png" and info["file"].startswith("bot/") and uploads.path_of(info["file"]).read_bytes() == b"x"
+    with pytest.raises(ValueError):
+        uploads.path_of("../../.env")
+    body = (b'--B\r\nContent-Disposition: form-data; name="key"\r\n\r\nBHA-1\r\n'
+            b'--B\r\nContent-Disposition: form-data; name="file"; filename="a.png"\r\nContent-Type: image/png\r\n\r\nPNG\r\n--B--\r\n')
+    assert uploads.parse_multipart("multipart/form-data; boundary=B", body) == ({"key": "BHA-1"}, [("a.png", b"PNG", "image/png")])
+
+
+def test_send_with_file_puts_path_in_prompt():
+    from app import uploads
+    f = uploads.save("bot", "shot.png", b"PNG")
+    seen = {}
+    class Echo(FakeClaude):
+        def __init__(self, cmd, **kw):
+            super().__init__(cmd, **kw)
+            self.stdin = type("W", (), {"write": lambda _s, t: seen.setdefault("prompt", t), "close": lambda _s: None})()
+    cid = bot.send(None, "what is this?", popen=Echo, wait=True, files=[f])
+    assert str(uploads.path_of(f["file"])) in seen["prompt"] and bot.get_chat(cid)["messages"][0]["files"][0]["name"] == "shot.png"

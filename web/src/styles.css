@@ -356,3 +356,16 @@ pre { margin: 0; padding: 14px 18px; white-space: pre-wrap; overflow-wrap: anywh
 @keyframes wa-roll { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .think-n { font-size: 11.5px; color: var(--mut); }
 @media (prefers-reduced-motion: reduce) { .dots i, .ticker { animation: none; } }
+
+.msg-files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.filechip { display: inline-flex; align-items: center; gap: 6px; max-width: 260px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--bd);
+  background: var(--panel); color: var(--fg); font-size: 12px; }
+.filechip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .filechip small { color: var(--mut); }
+.filechip img { width: 34px; height: 34px; object-fit: cover; border-radius: 5px; }
+.filechip button { border: 0; background: none; cursor: pointer; color: var(--mut); font-size: 14px; }
+.msg.user .filechip { background: rgba(255,255,255,.15); border-color: rgba(255,255,255,.3); color: #fff; }
+.picked { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px 0; border-top: 1px solid var(--bd); }
+.clip { font-size: 16px; padding: 6px 10px; }
+.confirm-inline { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; }
+.hint-inline { font-size: 12px; color: var(--mut); flex-basis: 100%; text-align: right; }
+.proofs .msg-files { margin-top: 6px; }

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import { DRAFT_KEYS, getState, post, type DraftKey, type JiraIssue, type Loop, type LoopState, type State } from "./api";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { DRAFT_KEYS, getState, post, upload, type DraftKey, type JiraIssue, type Loop, type LoopState, type State } from "./api";
 import { Icon } from "./icons";
 import Bot from "./Bot";
 
@@ -111,7 +111,7 @@ export default function App() {
   const flipTheme = () => { const t = dark ? "light" : "dark"; setTheme(t); store("wa-theme", t); };
 
   const act = async (path: string, form: Record<string, string>, msg?: string) => {
-    try { await post(path, form); if (msg) setToast(msg); } catch (e) { setToast(String(e)); }
+    try { if (path) await post(path, form); if (msg) setToast(msg); } catch (e) { setToast(String(e)); }  // "" = just refresh
     await load();
   };
   const copy = (text: string) =>
@@ -477,7 +477,8 @@ function Tasks({ st, act }: { st: State; act: Act }) {
                 {t.resolved && <span className="closed-at"><Icon name="closed" size={12} /> Done {fmtTime(t.resolved)}</span>}
               </div>
             </div>
-            <div className="row"><a className="btn" href={t.url} target="_blank" rel="noopener noreferrer"><Icon name="external" size={14} /> Open in Jira</a></div>
+            <div className="row"><JiraAttach k={t.key} />
+              <a className="btn" href={t.url} target="_blank" rel="noopener noreferrer"><Icon name="external" size={14} /> Open in Jira</a></div>
           </header>
         </article>
       ))}
@@ -520,6 +521,31 @@ function ProjectScore({ tasks, today }: { tasks: JiraIssue[]; today: string }) {
       </div>
       <small className="wk-cap">Tasks done per week, last 8 weeks</small>
     </div>
+  );
+}
+
+// Pick a file, confirm, and it is uploaded to the Jira task (the one Jira write from this page besides moving tasks).
+function JiraAttach({ k }: { k: string }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [state, setState] = useState("");
+  const go = async () => {
+    if (!file) return;
+    setState("Uploading…");
+    try { await upload("/tasks/attach", [file], { key: k }); setState(`Attached ${file.name} to ${k}`); setFile(null); }
+    catch (e) { setState(String(e)); }
+  };
+  return (
+    <>
+      <input ref={input} type="file" hidden onChange={(e) => { setFile(e.target.files?.[0] ?? null); setState(""); e.target.value = ""; }} />
+      {!file && <button className="btn" onClick={() => input.current?.click()}><Icon name="plus" size={14} /> Attach file</button>}
+      {file && (
+        <span className="confirm-inline">Upload <b>{file.name}</b> to {k} in Jira?
+          <button className="btn primary sm" onClick={go}>Upload</button>
+          <button className="btn sm" onClick={() => setFile(null)}>Cancel</button></span>
+      )}
+      {state && <small className="hint-inline">{state}</small>}
+    </>
   );
 }
 
@@ -869,6 +895,7 @@ function LoopCard({ l, fresh, act, copy, confirm }: { l: Loop; fresh: boolean; a
             <Icon name="undo" size={14} /> Mark as undone</button>}
           {slack && <a className="btn" href={slack} target="_blank" rel="noopener noreferrer" onClick={openDebug}><Icon name="slack" size={14} /> Open Slack</a>}
           {link && <a className="btn" href={link} target="_blank" rel="noopener noreferrer" onClick={openDebug}><Icon name="external" size={14} /> Open loop</a>}
+          <ProofButton id={l.id} act={act} />
         </div>
       </header>
       {editing ? (
@@ -878,6 +905,14 @@ function LoopCard({ l, fresh, act, copy, confirm }: { l: Loop; fresh: boolean; a
       ) : (
         <>
           {l.about && <Block label="About loop" text={l.about} />}
+          {(l.proof ?? []).length > 0 && (
+            <div className="blk proofs"><div className="lbl">Proof files</div>
+              <div className="msg-files">{l.proof!.map((f) => (
+                <a key={f.file} href={`/files/${f.file}`} target="_blank" rel="noopener noreferrer" className="filechip">
+                  {f.type.startsWith("image/") ? <img src={`/files/${f.file}`} alt={f.name} /> : <Icon name="bha" size={14} />}
+                  <span>{f.name}</span>{f.drive && <small>· on Drive</small>}</a>
+              ))}</div></div>
+          )}
           {hasMore && (
             <button className="more" aria-expanded={more} onClick={() => setMore(!more)}>
               {more ? "Hide" : "Show"} how to close{l.close_msg ? " & reply" : ""}
@@ -898,6 +933,24 @@ function openDebug(e: React.MouseEvent<HTMLAnchorElement>) {
   const a = e.currentTarget;
   e.preventDefault();
   post("/open", { url: a.href }).catch(() => window.open(a.href, "_blank", "noopener,noreferrer"));
+}
+
+function ProofButton({ id, act }: { id: string; act: Act }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const pick = async (files: File[]) => {
+    if (!files.length) return;
+    setBusy(true);
+    try { await upload("/loops/proof", files, { id }); await act("", {}, `Added ${files.length} proof file${files.length > 1 ? "s" : ""}`); }
+    catch (e) { await act("", {}, String(e)); }
+    setBusy(false);
+  };
+  return (
+    <>
+      <input ref={input} type="file" multiple hidden onChange={(e) => { pick(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
+      <button className="btn" disabled={busy} onClick={() => input.current?.click()}><Icon name="plus" size={14} /> {busy ? "Adding…" : "Add proof"}</button>
+    </>
+  );
 }
 
 function Block({ cls = "", label, text, extra }: { cls?: string; label: string; text: string; extra?: ReactNode }) {

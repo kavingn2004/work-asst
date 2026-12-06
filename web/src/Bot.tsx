@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { post } from "./api";
+import { post, upload, type UploadedFile } from "./api";
 import { Icon } from "./icons";
 
-interface Msg { role: "user" | "bot"; text: string; at: string; steps?: string[]; actions?: string[]; error?: boolean }
+interface Msg { role: "user" | "bot"; text: string; at: string; steps?: string[]; actions?: string[]; error?: boolean; files?: UploadedFile[] }
 interface Action { id: string; type: string; args: Record<string, any>; why: string; status: "pending" | "applied" | "discarded" }
 interface Chat { id: string; title: string; updated: string; messages: Msg[]; actions: Record<string, Action>; running: boolean; live_steps: string[]; started: number | null }
 interface ChatRow { id: string; title: string; updated: string }
@@ -13,9 +13,9 @@ const LABEL: Record<string, string> = {
 const IDEAS = ["What's overdue today and what do I need to close it?", "Write my BHA evening check-in for today",
   "What is blocking VFARM EDGE?", "Draft a close msg for 6K79"];
 
-async function sendMsg(id: string | null, text: string): Promise<string> {
+async function sendMsg(id: string | null, text: string, files: UploadedFile[] = []): Promise<string> {
   const r = await fetch("/bot/send", { method: "POST", headers: { "X-WA": "1", "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ id: id ?? "", text }) });
+    body: new URLSearchParams({ id: id ?? "", text, files: JSON.stringify(files) }) });
   if (!r.ok) throw new Error((await r.text()).slice(0, 200));
   return (await r.json()).id;
 }
@@ -97,6 +97,8 @@ export default function Bot() {
   const [cid, setCid] = useState<string | null>(() => new URLSearchParams(location.search).get("c"));
   const [text, setText] = useState("");
   const [err, setErr] = useState("");
+  const [picked, setPicked] = useState<File[]>([]);
+  const fileInput = useRef<HTMLInputElement>(null);
   const end = useRef<HTMLDivElement>(null);
 
   const loadRows = () => fetch("/api/bot").then((r) => r.json()).then(setRows).catch(() => {});
@@ -111,11 +113,13 @@ export default function Bot() {
   useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [chat?.messages.length, chat?.live_steps.length]);
 
   const send = async (t = text) => {
-    if (!t.trim() || chat?.running) return;
+    if ((!t.trim() && !picked.length) || chat?.running) return;
     setErr("");
     try {
-      const id = await sendMsg(cid, t);
+      const files: UploadedFile[] = picked.length ? await upload("/upload/bot", picked) : [];
+      const id = await sendMsg(cid, t, files);
       setText("");
+      setPicked([]);
       setCid(id);
       await loadChat(id);
       loadRows();
@@ -154,7 +158,11 @@ export default function Bot() {
                   <details className="steps"><summary>Looked up {m.steps.length} thing{m.steps.length > 1 ? "s" : ""}</summary>
                     <ol>{m.steps.map((s, j) => <li key={j}><code>{s}</code></li>)}</ol></details>
                 )}
-                {m.role === "bot" ? <Rich text={m.text} /> : <p>{m.text}</p>}
+                {m.role === "bot" ? <Rich text={m.text} /> : m.text && <p>{m.text}</p>}
+                {(m.files ?? []).length > 0 && <div className="msg-files">{m.files!.map((f) => (
+                  <a key={f.file} href={`/files/${f.file}`} target="_blank" rel="noopener noreferrer" className="filechip">
+                    {f.type.startsWith("image/") ? <img src={`/files/${f.file}`} alt={f.name} /> : <Icon name="bha" size={14} />}<span>{f.name}</span></a>
+                ))}</div>}
                 {(m.actions ?? []).map((aid) => chat.actions[aid] && <ActionCard key={aid} a={chat.actions[aid]} done={() => loadChat(chat.id)} />)}
               </div>
             ))}
@@ -162,10 +170,18 @@ export default function Bot() {
             <div ref={end} />
           </div>
           {err && <div className="banner">{err}</div>}
+          {picked.length > 0 && <div className="picked">{picked.map((f, i) => (
+            <span key={i} className="filechip">{f.name} <small>{Math.max(1, Math.round(f.size / 1024))} KB</small>
+              <button type="button" aria-label={`Remove ${f.name}`} onClick={() => setPicked(picked.filter((_, j) => j !== i))}>×</button></span>
+          ))}</div>}
           <form className="composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
+            <input ref={fileInput} type="file" multiple hidden accept="image/*,.pdf,.txt,.md,.csv,.json,.log,.py,.ts,.tsx,.js"
+              onChange={(e) => { setPicked([...picked, ...Array.from(e.target.files ?? [])]); e.target.value = ""; }} />
+            <button type="button" className="btn clip" title="Attach files for WA Bot to read" aria-label="Attach files"
+              onClick={() => fileInput.current?.click()} disabled={chat?.running}>📎</button>
             <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} placeholder="Ask WA Bot…  (Enter to send, Shift+Enter for a new line)"
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} disabled={chat?.running} />
-            <button className="btn primary" disabled={!text.trim() || chat?.running}>Send</button>
+            <button className="btn primary" disabled={(!text.trim() && !picked.length) || chat?.running}>Send</button>
           </form>
         </section>
       </div>

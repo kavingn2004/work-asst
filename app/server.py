@@ -14,10 +14,11 @@ import threading
 from datetime import date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+import urllib.parse
 import urllib.request
 from urllib.parse import parse_qs, quote, urlencode, urlparse
 
-from app import bot, db, drafts, jira, loops, projects, repos
+from app import bot, db, drafts, jira, loops, projects, repos, sources, uploads
 
 HISTORY = drafts.History(drafts.FILES)
 # Threads of this server; loops.locked() is what keeps the separate pull timer process out.
@@ -368,6 +369,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, json.dumps(api_state()).encode(), "application/json")
         if (url.path in PAGES or url.path == "/" and not url.query) and (WEB / "index.html").exists():
             return self._send(200, (WEB / "index.html").read_bytes())
+        if url.path.startswith("/files/"):  # an uploaded file (bot attachment or loop proof), viewed from the page
+            try:
+                f = uploads.path_of(urllib.parse.unquote(url.path[len("/files/"):]))
+            except ValueError:
+                return self.send_error(404)
+            return self._send(200, f.read_bytes(), mimetypes.guess_type(f.name)[0] or "application/octet-stream")
         if url.path == "/favicon.svg" and (WEB / "favicon.svg").is_file():
             return self._send(200, (WEB / "favicon.svg").read_bytes(), "image/svg+xml")
         if url.path.startswith("/assets/"):
@@ -387,6 +394,18 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         n = int(self.headers.get("Content-Length", 0))
+        if self.path in ("/upload/bot", "/tasks/attach", "/loops/proof"):
+            if not self.headers.get("X-WA"):  # only the work asst page may upload
+                return self.send_error(403, "not from the work asst page")
+            if n > uploads.MAX_BYTES + 65536:
+                return self.send_error(413, "file too large (25 MB max)")
+            try:
+                fields, files = uploads.parse_multipart(self.headers.get("Content-Type", ""), self.rfile.read(n))
+                if not files:
+                    raise ValueError("no file")
+                return self._json(self.upload(fields, files))
+            except (ValueError, KeyError, OSError) as e:
+                return self.send_error(400, str(e)[:200])
         if self.path == "/pull":
             self.rfile.read(n)
             return self.pull()
@@ -409,7 +428,8 @@ class Handler(BaseHTTPRequestHandler):
             form = {k: v[0] for k, v in parse_qs(self.rfile.read(n).decode(), keep_blank_values=True).items()}
             try:
                 if self.path == "/bot/send":
-                    return self._json({"id": bot.send(form.get("id") or None, form.get("text", ""))})
+                    files = json.loads(form.get("files") or "[]")
+                    return self._json({"id": bot.send(form.get("id") or None, form.get("text", ""), files=files)})
                 if self.path == "/bot/action":
                     return self._json(bot.apply_action(form.get("id", ""), form.get("decision", "")))
                 bot.delete_chat(form.get("id", ""))
@@ -488,6 +508,21 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(503, "debug Chrome not running")
         self.send_response(204)
         self.end_headers()
+
+    def upload(self, fields, files):
+        if self.path == "/upload/bot":  # WA Bot attachments: stored here, read by the bot from data/uploads/bot
+            return [uploads.save("bot", name, data) for name, data, _ in files]
+        if self.path == "/tasks/attach":  # owner confirmed on the page: this sends the file to the Jira task
+            return [sources.jira_attach(fields.get("key", ""), name, data, mime) for name, data, mime in files]
+        # loop proof: kept with the loop in work asst
+        with LOCK, loops.locked():
+            data = loops.load()
+            it = data["items"][fields.get("id", "")]
+            folder = "loops/" + re.sub(r"[^A-Za-z0-9-]", "_", it["id"])
+            saved = [uploads.save(folder, name, b) for name, b, _ in files]
+            it["proof"] = (it.get("proof") or []) + saved
+            loops.save(data)
+        return saved
 
     def pull(self):
         """Pull now button: one read-only pull. A JSON copy of the loops is kept first, so a bad pull can be undone."""
