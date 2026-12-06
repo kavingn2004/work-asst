@@ -442,3 +442,6 @@ a.bell-row:hover { background: var(--panel2); }
 .bell-row.rt.late span { color: var(--red); }
 .routine-off { margin: 0 0 14px; }
 @media (max-width: 820px) { .routine-grid { grid-template-columns: 1fr; } }
+
+.routine-grid.weekend .routine { opacity: .55; } .routine-grid.weekend .rt-item { cursor: default; }
+.routine-grid.weekend .rt-item .dot { border-color: var(--grey); } .routine-grid.weekend .rt-item:hover { background: none; }

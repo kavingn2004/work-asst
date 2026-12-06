@@ -50,20 +50,20 @@ function Ring({ pct, label }: { pct: number; label: string }) {
 
 // Daily routine (Mon-Fri): two small cards; each item's button is green when done, red when not
 // (filled red once its time has passed). Clicking ticks or unticks it for today.
-function RoutineCards({ st, act, nowHm }: { st: State; act: Act; nowHm: string }) {
+function RoutineCards({ st, act, nowHm, weekend }: { st: State; act: Act; nowHm: string; weekend: boolean }) {
   const done = st.routine_done ?? {};
   return (
-    <div className="routine-grid">
+    <div className={`routine-grid${weekend ? " weekend" : ""}`}>
       {(["Stacx", "BHA"] as const).map((who) => {
         const items = ROUTINE_ITEMS.filter((r) => r.who === who);
         const n = items.filter((r) => done[r.key]).length;
         return (
           <section key={who} className="panel routine">
-            <h3>{who} <small>{n} of {items.length} done</small></h3>
+            <h3>{who} <small>{weekend ? "Weekend: not needed today (Monday to Friday)" : `${n} of ${items.length} done`}</small></h3>
             {items.map((r) => {
-              const ok = !!done[r.key], late = !ok && !!r.time && r.time < nowHm;
+              const ok = !!done[r.key], late = !weekend && !ok && !!r.time && r.time < nowHm;
               return (
-                <button key={r.key} className={`rt-item${ok ? " ok" : late ? " late" : ""}`} role="checkbox" aria-checked={ok}
+                <button key={r.key} className={`rt-item${ok ? " ok" : late ? " late" : ""}`} role="checkbox" aria-checked={ok} disabled={weekend}
                   onClick={() => act("/routine/toggle", { item: r.key }, ok ? `${r.what}: not done` : `${r.what}: done`)}>
                   <span className="dot" aria-hidden="true">{ok ? "✓" : ""}</span>
                   <span className="rt-what">{r.what}</span>
@@ -169,8 +169,7 @@ export default function Today({ st, act, copy }: { st: State; act: Act; copy: (t
         <a className="btn primary" href={`/bot?ask=${ask}`}><Icon name="slack" size={14} /> Ask WA Bot for a plan</a>
       </div>
 
-      {weekday ? <RoutineCards st={st} act={act} nowHm={nowHm} />
-        : <p className="allclear routine-off"><Icon name="calendar" size={13} /> Weekend: no daily routine (Monday to Friday only).</p>}
+      <RoutineCards st={st} act={act} nowHm={nowHm} weekend={!weekday} />
 
       <section className="panel focus">
         <h3>Focus now</h3>
