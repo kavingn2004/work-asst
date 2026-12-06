@@ -400,17 +400,18 @@ function projectOfText(text: string): string {
   return "Other";
 }
 
-// The three Jira comments a task needs: in this order, except CRM tasks (any order); Physical needs none.
+// The three Jira comments a task needs (any order). Only for VFARM, VFARM EDGE, RAG and Other:
+// CRM tasks take any comments and show nothing; Physical tasks need none (owner's rule, 06.12.2026).
 const STEP_LABEL: [keyof NonNullable<JiraIssue["steps"]>, string][] = [["repo", "Repo & branch"], ["done", "What have done"], ["git", "Git detail"]];
 const isPhysical = (t: JiraIssue) => (t.types ?? []).includes("physical");
 const isCRM = (t: JiraIssue) => projectOf(t) === "CRM" || (t.labels ?? []).includes("crm");
-const noComments = isPhysical;
+const noComments = (t: JiraIssue) => isPhysical(t) || isCRM(t);
 const stepsDone = (t: JiraIssue) => STEP_LABEL.filter(([k]) => t.steps?.[k]).length;
-// all three present, and in order unless it is a CRM task (owner's rule, 06.12.2026)
-const readyToMove = (t: JiraIssue) => t.category !== "done" && !noComments(t) && stepsDone(t) === 3 && (isCRM(t) || t.in_order !== false);
+const readyToMove = (t: JiraIssue) => t.category !== "done" && !noComments(t) && stepsDone(t) === 3;
 
 function Steps({ t }: { t: JiraIssue }) {
   if (t.category === "done") return null;
+  if (isCRM(t) && !isPhysical(t)) return (t.types ?? []).length ? null : <div className="steps-row"><span className="step warn">no type label</span></div>;
   if (noComments(t)) return <div className="steps-row"><span className="step na">Physical task: no comments needed</span>
     {!(t.types ?? []).length && <span className="step warn">no type label</span>}</div>;
   return (
@@ -420,8 +421,7 @@ function Steps({ t }: { t: JiraIssue }) {
           {t.steps?.[k] ? "✓" : i + 1} {label}</span>
       ))}
       {readyToMove(t) ? <span className="step ready">Ready to move</span>
-        : stepsDone(t) === 3 ? <span className="step warn">all 3 there, but not in order</span>
-        : <span className="step-n">{stepsDone(t)} of 3{isCRM(t) ? " · any order" : ""}</span>}
+        : <span className="step-n">{stepsDone(t)} of 3</span>}
       {!(t.types ?? []).length && <span className="step warn">no type label</span>}
     </div>
   );
