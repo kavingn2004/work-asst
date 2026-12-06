@@ -23,16 +23,21 @@ async function sendMsg(id: string | null, text: string, files: UploadedFile[] = 
 // Bold, inline code and bullet lines: enough for the bot's answers, no library.
 function Rich({ text }: { text: string }) {
   const inline = (s: string): ReactNode[] => s.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((p, i) =>
-    p.startsWith("**") ? <b key={i}>{p.slice(2, -2)}</b> : p.startsWith("`") ? <code key={i}>{p.slice(1, -1)}</code> : p);
+    p.startsWith("**") ? <b key={i}>{p.slice(2, -2)}</b> : p.startsWith("`") ? <code key={i}>{p.slice(1, -1)}</code>
+      : <span key={i}>{p}</span>);
+  // Every element gets a key unique in its list (l<line> for a list, h/p<line> for lines); clashing keys made React
+  // copy rows on each 1.5 s refresh, so answers showed the same line many times.
   const out: ReactNode[] = [];
   let list: ReactNode[] = [];
-  const flush = () => { if (list.length) { out.push(<ul key={out.length}>{list}</ul>); list = []; } };
+  let listAt = 0;
+  const flush = () => { if (list.length) { out.push(<ul key={`l${listAt}`}>{list}</ul>); list = []; } };
   text.split("\n").forEach((line, i) => {
     const m = /^\s*[-*•]\s+(.*)/.exec(line);
-    if (m) { list.push(<li key={i}>{inline(m[1])}</li>); return; }
+    if (m) { if (!list.length) listAt = i; list.push(<li key={`i${i}`}>{inline(m[1])}</li>); return; }
     flush();
     const h = /^#{1,4}\s+(.*)/.exec(line);
-    out.push(h ? <h4 key={i}>{inline(h[1])}</h4> : line.trim() ? <p key={i}>{inline(line)}</p> : null);
+    if (h) out.push(<h4 key={`h${i}`}>{inline(h[1])}</h4>);
+    else if (line.trim()) out.push(<p key={`p${i}`}>{inline(line)}</p>);
   });
   flush();
   return <div className="rich">{out}</div>;
