@@ -290,3 +290,11 @@ def test_loop_proof_upload_and_view(srv):
     assert get(base + "/files/" + saved["file"])[2] == b"ok"
     with pytest.raises(urllib.error.HTTPError):
         get(base + "/files/../../.env")
+
+
+def test_page_gets_plain_text_errors(srv):
+    base, _ = srv
+    req = urllib.request.Request(base + "/bot/action", data=b"id=nope&decision=apply", headers={"X-WA": "1"})
+    with pytest.raises(urllib.error.HTTPError) as e:
+        urllib.request.urlopen(req)
+    assert e.value.code == 400 and e.value.read() == b"no such change"

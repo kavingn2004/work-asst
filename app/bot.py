@@ -212,8 +212,10 @@ def apply_action(aid, decision):
     """decision 'apply' runs the queued change; 'discard' drops it. Each action is used once."""
     with db.tx():
         a = db.get_doc("action", aid)[0]
-        if not a or a["status"] != "pending":
-            raise ValueError("no pending action with that id")
+        if not a:
+            raise ValueError("no such change")
+        if a["status"] != "pending":
+            raise ValueError(f"already {a['status']}" + (f": created {a['result']['key']}" if a.get("result", {}).get("key") else ""))
         if decision == "apply":
             x = a["args"]
             if a["type"] == "add_draft":

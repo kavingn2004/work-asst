@@ -352,6 +352,17 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def send_error(self, code, message=None, explain=None):
+        """The work asst page (X-WA) gets the reason as one plain line, not an HTML error page."""
+        if self.headers and self.headers.get("X-WA"):
+            body = (message or self.responses.get(code, ("error",))[0]).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            return self.wfile.write(body)
+        return super().send_error(code, message, explain)
+
     def _json(self, obj):
         return self._send(200, json.dumps(obj, ensure_ascii=False).encode(), "application/json")
 
@@ -465,6 +476,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": True})
             except (ValueError, KeyError, IndexError) as e:
                 return self.send_error(400, str(e)[:200])
+            except Exception as e:  # e.g. Jira refused: say so instead of dropping the request
+                return self.send_error(502, f"{type(e).__name__}: {e}"[:300])
         if self.path == "/projects/edit":
             if not self.headers.get("X-WA"):
                 return self.send_error(403, "not from the work asst page")

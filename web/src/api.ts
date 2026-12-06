@@ -114,7 +114,7 @@ export async function upload(path: string, files: File[], fields: Record<string,
   Object.entries(fields).forEach(([k, v]) => fd.append(k, v));
   files.forEach((f) => fd.append("file", f, f.name));
   const r = await fetch(path, { method: "POST", headers: { "X-WA": "1" }, body: fd });
-  if (!r.ok) throw new Error((await r.text()).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 200) || `error ${r.status}`);
+  if (!r.ok) throw new Error(errText(await r.text(), r.status));
   return r.json();
 }
 
@@ -124,5 +124,11 @@ export async function post(path: string, form: Record<string, string>): Promise<
     headers: { "X-WA": "1", "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams(form),
   });
-  if (!r.ok) throw new Error((await r.text()).slice(0, 200) || `error ${r.status}`);
+  if (!r.ok) throw new Error(errText(await r.text(), r.status));
+}
+
+// A readable one-line reason from an error response (plain text, or an HTML page as a fallback).
+export function errText(body: string, status: number): string {
+  const t = body.includes("<") ? (body.match(/<p>Message: ([^<]*)/)?.[1] ?? body.replace(/<style[\s\S]*?<\/style>/g, "").replace(/<[^>]+>/g, " ")) : body;
+  return t.replace(/\s+/g, " ").trim().slice(0, 200) || `error ${status}`;
 }

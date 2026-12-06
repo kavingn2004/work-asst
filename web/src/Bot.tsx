@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { post, upload, type UploadedFile } from "./api";
+import { errText, post, upload, type UploadedFile } from "./api";
 import { Icon } from "./icons";
 
 interface Msg { role: "user" | "bot"; text: string; at: string; steps?: string[]; actions?: string[]; error?: boolean; files?: UploadedFile[] }
@@ -17,7 +17,7 @@ const IDEAS = ["What's overdue today and what do I need to close it?", "Write my
 async function sendMsg(id: string | null, text: string, files: UploadedFile[] = []): Promise<string> {
   const r = await fetch("/bot/send", { method: "POST", headers: { "X-WA": "1", "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ id: id ?? "", text, files: JSON.stringify(files) }) });
-  if (!r.ok) throw new Error((await r.text()).slice(0, 200));
+  if (!r.ok) throw new Error(errText(await r.text(), r.status));
   return (await r.json()).id;
 }
 
@@ -67,10 +67,13 @@ function Thinking({ steps, started }: { steps: string[]; started: number | null 
 function ActionCard({ a, done }: { a: Action; done: () => void }) {
   const [busy, setBusy] = useState(false);
   const [fail, setFail] = useState("");
+  const once = useRef(false);  // a double click must not send Apply twice
   const decide = async (d: string) => {
+    if (once.current) return;
+    once.current = true;
     setBusy(true);
     setFail("");
-    try { await post("/bot/action", { id: a.id, decision: d }); } catch (e) { setFail(String(e)); }
+    try { await post("/bot/action", { id: a.id, decision: d }); } catch (e) { setFail(String(e).replace(/^Error: /, "")); once.current = false; }
     setBusy(false);
     done();
     dispatchEvent(new Event("wa:reload"));  // bell and Today page update now, not at the next minute
@@ -93,7 +96,7 @@ function ActionCard({ a, done }: { a: Action; done: () => void }) {
       {fail && <small className="act-fail">{fail}</small>}
       {a.status === "pending" && (
         <div className="row">
-          <button className="btn primary sm" disabled={busy} onClick={() => decide("apply")}>Apply</button>
+          <button className="btn primary sm" disabled={busy} onClick={() => decide("apply")}>{busy ? "Applying…" : "Apply"}</button>
           <button className="btn sm" disabled={busy} onClick={() => decide("discard")}>Discard</button>
         </div>
       )}
