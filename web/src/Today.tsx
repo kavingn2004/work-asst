@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Act } from "./App";
 import type { JiraIssue, Loop, State } from "./api";
-import { ROUTINE } from "./Bell";
+import { ROUTINE, ROUTINE_ITEMS, isWeekday } from "./Bell";
 import { Icon } from "./icons";
 
 type Row = { k: string; t: string; href?: string; sub?: string; ext?: boolean; tone?: string; at?: string };
@@ -48,6 +48,36 @@ function Ring({ pct, label }: { pct: number; label: string }) {
   );
 }
 
+// Daily routine (Mon-Fri): two small cards; each item's button is green when done, red when not
+// (filled red once its time has passed). Clicking ticks or unticks it for today.
+function RoutineCards({ st, act, nowHm }: { st: State; act: Act; nowHm: string }) {
+  const done = st.routine_done ?? {};
+  return (
+    <div className="routine-grid">
+      {(["Stacx", "BHA"] as const).map((who) => {
+        const items = ROUTINE_ITEMS.filter((r) => r.who === who);
+        const n = items.filter((r) => done[r.key]).length;
+        return (
+          <section key={who} className="panel routine">
+            <h3>{who} <small>{n} of {items.length} done</small></h3>
+            {items.map((r) => {
+              const ok = !!done[r.key], late = !ok && !!r.time && r.time < nowHm;
+              return (
+                <button key={r.key} className={`rt-item${ok ? " ok" : late ? " late" : ""}`} role="checkbox" aria-checked={ok}
+                  onClick={() => act("/routine/toggle", { item: r.key }, ok ? `${r.what}: not done` : `${r.what}: done`)}>
+                  <span className="dot" aria-hidden="true">{ok ? "✓" : ""}</span>
+                  <span className="rt-what">{r.what}</span>
+                  <small>{ok ? `done ${done[r.key]}` : r.time ? (late ? `${r.time} · late` : r.time) : "any time"}</small>
+                </button>
+              );
+            })}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
 // Done asks once more before closing the loop (a stray click must not close it).
 function DoneButton({ loop, act }: { loop: Loop; act: Act }) {
   const [sure, setSure] = useState(false);
@@ -60,7 +90,7 @@ function DoneButton({ loop, act }: { loop: Loop; act: Act }) {
 
 export default function Today({ st, act, copy }: { st: State; act: Act; copy: (t: string) => void }) {
   const now = new Date(), day = st.today, nowHm = now.toTimeString().slice(0, 5);
-  const weekday = now.getDay() >= 1 && now.getDay() <= 5;
+  const weekday = isWeekday(now);
   const hour = now.getHours();
   const hello = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
   const open = st.loops.filter((l) => !l.closed);
@@ -102,7 +132,7 @@ export default function Today({ st, act, copy }: { st: State; act: Act; copy: (t
 
   // ---- timeline: routine + reminders for today
   const timeline = [
-    ...(weekday ? ROUTINE : []).map(([t, who, what]) => ({ t, label: `${who}: ${what}`, kind: "routine" })),
+    ...(weekday ? ROUTINE : []).map(([t, who, what, k]) => ({ t, label: `${who}: ${what}`, kind: st.routine_done?.[k] ? "routine done" : "routine" })),
     ...st.reminders.filter((r) => !r.done && r.at.slice(0, 10) === day).map((r) => ({ t: r.at.slice(11), label: r.text, kind: "reminder" })),
   ].sort((a, b) => a.t.localeCompare(b.t));
   const nextIdx = timeline.findIndex((x) => x.t >= nowHm);
@@ -138,6 +168,9 @@ export default function Today({ st, act, copy }: { st: State; act: Act; copy: (t
         </div>
         <a className="btn primary" href={`/bot?ask=${ask}`}><Icon name="slack" size={14} /> Ask WA Bot for a plan</a>
       </div>
+
+      {weekday ? <RoutineCards st={st} act={act} nowHm={nowHm} />
+        : <p className="allclear routine-off"><Icon name="calendar" size={13} /> Weekend: no daily routine (Monday to Friday only).</p>}
 
       <section className="panel focus">
         <h3>Focus now</h3>

@@ -3,13 +3,22 @@ import type { Act } from "./App";
 import type { State } from "./api";
 import { Icon } from "./icons";
 
-// Kavin's weekday routine (from his CLAUDE.md). Times are deadlines.
-export const ROUTINE: [string, string, string][] = [
-  ["10:30", "Stacx", "Morning check-in"], ["11:00", "Stacx", "Jira branch update"], ["11:00", "Stacx", "Coordination update"],
-  ["13:00", "Stacx", "Status update in Coordination"], ["13:00", "BHA", "Morning check-in"], ["18:00", "Stacx", "EOD update in Coordination"],
-  ["19:00", "Stacx", "Evening check-in"], ["20:00", "BHA", "Evening check-in"], ["21:00", "BHA", "Otter ready (worklog)"],
-  ["21:30", "BHA", "Otter submit"],
+// Kavin's daily routine, Monday to Friday only (owner, 06.12.2026). time "" = any time (when a task is done).
+export const ROUTINE_ITEMS: { key: string; who: "Stacx" | "BHA"; what: string; time: string }[] = [
+  { key: "stacx-mrg", who: "Stacx", what: "Morning check-in", time: "10:30" },
+  { key: "stacx-coord", who: "Stacx", what: "Coordination update", time: "11:00" },
+  { key: "stacx-task", who: "Stacx", what: "Task update when done (daily task)", time: "" },
+  { key: "stacx-eod", who: "Stacx", what: "EOD in Coordination", time: "18:00" },
+  { key: "stacx-eve", who: "Stacx", what: "Evening check-in", time: "19:00" },
+  { key: "bha-mrg", who: "BHA", what: "Morning check-in", time: "13:00" },
+  { key: "bha-eve", who: "BHA", what: "Evening check-in", time: "20:00" },
+  { key: "bha-otter-ready", who: "BHA", what: "Otter ready", time: "21:00" },
+  { key: "bha-otter-submit", who: "BHA", what: "Otter submit", time: "21:30" },
 ];
+// [time, who, what, key] for the timed items, in time order (bell and timeline)
+export const ROUTINE: [string, string, string, string][] = ROUTINE_ITEMS.filter((r) => r.time)
+  .map((r) => [r.time, r.who, r.what, r.key] as [string, string, string, string]).sort((a, b) => a[0].localeCompare(b[0]));
+export const isWeekday = (d = new Date()) => d.getDay() >= 1 && d.getDay() <= 5;
 const hm = (d: Date) => d.toTimeString().slice(0, 5);
 const localIso = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
 
@@ -40,9 +49,10 @@ export default function Bell({ st, act, toast }: { st: State; act: Act; toast: (
     return () => document.removeEventListener("mousedown", off);
   }, [open]);
 
-  const weekday = now.getDay() >= 1 && now.getDay() <= 5;
+  const weekday = isWeekday(now);
+  const ticked = st.routine_done ?? {};
   const nowHm = hm(now), nowIso = localIso(now);
-  const routine = weekday ? ROUTINE : [];
+  const routine = weekday ? ROUTINE.filter(([, , , k]) => !ticked[k]) : [];  // done items: no alert, not "next"
   const nextRoutine = routine.find(([t]) => t >= nowHm);
   const dueRem = st.reminders.filter((r) => !r.done && r.at <= nowIso);
   const laterRem = st.reminders.filter((r) => !r.done && r.at > nowIso);
@@ -55,7 +65,7 @@ export default function Bell({ st, act, toast }: { st: State; act: Act; toast: (
   useEffect(() => {  // pop up reminders and routine times as they arrive while the page is open
     const hits: string[] = [];
     dueRem.forEach((r) => { const k = `r${r.id}${r.at}`; if (!fired.current.has(k)) { fired.current.add(k); hits.push(r.text); } });
-    if (routineOn) routine.forEach(([t, who, what]) => {
+    if (routineOn) routine.forEach(([t, who, what]) => {  // only items not ticked yet
       const k = `${now.toDateString()}${t}${what}`;
       if (t === nowHm && !fired.current.has(k)) { fired.current.add(k); hits.push(`${who}: ${what} (${t})`); }
     });
@@ -92,9 +102,9 @@ export default function Bell({ st, act, toast }: { st: State; act: Act; toast: (
           <section>
             <h4>Today's routine {!weekday && <small>(weekend: none)</small>}
               <button className="linkbtn" onClick={flipRoutine}>{routineOn ? "Alerts on" : "Alerts off"}</button></h4>
-            {routine.map(([t, who, what]) => (
-              <div key={t + what} className={`bell-row rt${t < nowHm ? " past" : ""}${nextRoutine && t === nextRoutine[0] ? " next" : ""}`}>
-                <small className="t">{t}</small><span><b>{who}</b> {what}</span></div>
+            {(weekday ? ROUTINE : []).map(([t, who, what, k]) => (
+              <div key={t + what} className={`bell-row rt${ticked[k] ? " past" : t < nowHm ? " late" : ""}${nextRoutine && t === nextRoutine[0] ? " next" : ""}`}>
+                <small className="t">{t}</small><span><b>{who}</b> {what}</span>{ticked[k] && <small>✓ {ticked[k]}</small>}</div>
             ))}
           </section>
           <section>

@@ -95,6 +95,7 @@ export interface State {
   reminders: Reminder[];
   pending_actions: { id: string; sid: string; type: string }[];
   today_changes: { at: string; kind: string; id: string; op: string }[];
+  routine_done: Record<string, string>;  // routine item -> time ticked today
   repos: Record<string, { repo: string; ok: boolean; reason: string; at: string;
     open: RepoPR[]; merged: RepoPR[] }>;
 }

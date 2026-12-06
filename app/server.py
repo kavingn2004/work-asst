@@ -18,7 +18,7 @@ import urllib.parse
 import urllib.request
 from urllib.parse import parse_qs, quote, urlencode, urlparse
 
-from app import bot, db, drafts, jira, loops, projects, reminders, repos, sources, uploads
+from app import bot, db, drafts, jira, loops, projects, reminders, repos, routine, sources, uploads
 
 HISTORY = drafts.History(drafts.FILES)
 # Threads of this server; loops.locked() is what keeps the separate pull timer process out.
@@ -310,6 +310,7 @@ def api_state():
     out["projects"] = projects.load()
     out["repos"] = repos.load()
     out["reminders"] = reminders.all_()
+    out["routine_done"] = routine.done_on(today)
     # today's changes from the history table, for the Today page ("what I've done today")
     with db.reader() as con:
         rows = con.execute("SELECT at, kind, id, op FROM history WHERE substr(at, 1, 10) = ? AND kind IN ('draft', 'item', 'project') "
@@ -449,6 +450,14 @@ class Handler(BaseHTTPRequestHandler):
             threading.Thread(target=drive.sync, args=(item,), daemon=True).start()
             self.send_response(204)
             return self.end_headers()
+        if self.path == "/routine/toggle":
+            if not self.headers.get("X-WA"):
+                return self.send_error(403, "not from the work asst page")
+            try:
+                item = parse_qs(self.rfile.read(n).decode()).get("item", [""])[0]
+                return self._json(routine.toggle(item))
+            except ValueError as e:
+                return self.send_error(400, str(e))
         if self.path in ("/reminders/add", "/reminders/done", "/reminders/delete"):
             if not self.headers.get("X-WA"):
                 return self.send_error(403, "not from the work asst page")
