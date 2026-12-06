@@ -311,6 +311,7 @@ def api_state():
     out["repos"] = repos.load()
     out["reminders"] = reminders.all_()
     out["routine_done"] = routine.done_on(today)
+    out["routine_tasks"] = routine.tasks_on(today)
     # today's changes from the history table, for the Today page ("what I've done today")
     with db.reader() as con:
         rows = con.execute("SELECT at, kind, id, op FROM history WHERE substr(at, 1, 10) = ? AND kind IN ('draft', 'item', 'project') "
@@ -450,6 +451,14 @@ class Handler(BaseHTTPRequestHandler):
             threading.Thread(target=drive.sync, args=(item,), daemon=True).start()
             self.send_response(204)
             return self.end_headers()
+        if self.path == "/routine/task":
+            if not self.headers.get("X-WA"):
+                return self.send_error(403, "not from the work asst page")
+            try:
+                f = {k: v[0] for k, v in parse_qs(self.rfile.read(n).decode()).items()}
+                return self._json(routine.set_task(f.get("key", ""), f.get("add", "1") == "1"))
+            except ValueError as e:
+                return self.send_error(400, str(e))
         if self.path == "/routine/toggle":
             if not self.headers.get("X-WA"):
                 return self.send_error(403, "not from the work asst page")

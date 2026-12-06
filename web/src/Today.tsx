@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { Act } from "./App";
 import type { JiraIssue, Loop, State } from "./api";
 import { ROUTINE, ROUTINE_ITEMS, isWeekday } from "./Bell";
@@ -50,25 +50,66 @@ function Ring({ pct, label }: { pct: number; label: string }) {
 
 // Daily routine (Mon-Fri): two small cards; each item's button is green when done, red when not
 // (filled red once its time has passed). Clicking ticks or unticks it for today.
+// "Task update" is one item per task of the day: Jira tasks due today plus the ones Kavin adds. It turns green by
+// itself when the task is updated in Jira today (moved to Done, or a "What have done" comment), or when ticked.
 function RoutineCards({ st, act, nowHm, weekend }: { st: State; act: Act; nowHm: string; weekend: boolean }) {
   const done = st.routine_done ?? {};
+  const day = st.today;
+  const byKey = new Map(st.jira.issues.map((t) => [t.key, t]));
+  const picked = st.routine_tasks ?? [];
+  const dueToday = st.jira.issues.filter((t) => t.category !== "done" && t.due === day).map((t) => t.key);
+  const dayTasks = [...new Set([...picked, ...dueToday])];
+  const updatedToday = (k: string) => {
+    const t = byKey.get(k);
+    return !!t && (localDay(t.resolved) === day || (t.steps?.done ?? "").slice(0, 10) === day);
+  };
+  const taskOk = (k: string) => updatedToday(k) || !!done[`task-${k.toLowerCase()}`];
+  const choices = st.jira.issues.filter((t) => t.category !== "done" && !dayTasks.includes(t.key));
+
+  const item = (key: string, label: string, sub: string, ok: boolean, late: boolean, extra?: ReactNode) => (
+    <div key={key} className="rt-line">
+      <button className={`rt-item${ok ? " ok" : late ? " late" : ""}`} role="checkbox" aria-checked={ok} disabled={weekend}
+        onClick={() => act("/routine/toggle", { item: key }, ok ? `${label}: not done` : `${label}: done`)}>
+        <span className="dot" aria-hidden="true">{ok ? "✓" : ""}</span><span className="rt-what">{label}</span><small>{sub}</small>
+      </button>{extra}
+    </div>
+  );
+
   return (
     <div className={`routine-grid${weekend ? " weekend" : ""}`}>
       {(["Stacx", "BHA"] as const).map((who) => {
         const items = ROUTINE_ITEMS.filter((r) => r.who === who);
-        const n = items.filter((r) => done[r.key]).length;
+        const fixed = items.filter((r) => r.key !== "stacx-task");
+        const total = fixed.length + (who === "Stacx" ? dayTasks.length : 0);
+        const n = fixed.filter((r) => done[r.key]).length + (who === "Stacx" ? dayTasks.filter(taskOk).length : 0);
         return (
           <section key={who} className="panel routine">
-            <h3>{who} <small>{weekend ? "Weekend: not needed today (Monday to Friday)" : `${n} of ${items.length} done`}</small></h3>
+            <h3>{who} <small>{weekend ? "Weekend: not needed today (Monday to Friday)" : `${n} of ${total} done`}</small></h3>
             {items.map((r) => {
-              const ok = !!done[r.key], late = !weekend && !ok && !!r.time && r.time < nowHm;
+              if (r.key !== "stacx-task") {
+                const ok = !!done[r.key], late = !weekend && !ok && !!r.time && r.time < nowHm;
+                return item(r.key, r.what, ok ? `done ${done[r.key]}` : r.time ? (late ? `${r.time} · late` : r.time) : "any time", ok, late);
+              }
               return (
-                <button key={r.key} className={`rt-item${ok ? " ok" : late ? " late" : ""}`} role="checkbox" aria-checked={ok} disabled={weekend}
-                  onClick={() => act("/routine/toggle", { item: r.key }, ok ? `${r.what}: not done` : `${r.what}: done`)}>
-                  <span className="dot" aria-hidden="true">{ok ? "✓" : ""}</span>
-                  <span className="rt-what">{r.what}</span>
-                  <small>{ok ? `done ${done[r.key]}` : r.time ? (late ? `${r.time} · late` : r.time) : "any time"}</small>
-                </button>
+                <div key="tasks" className="rt-tasks">
+                  <div className="rt-tasks-h">Task updates <small>one per task of the day</small></div>
+                  {dayTasks.map((k) => {
+                    const t = byKey.get(k), ok = taskOk(k);
+                    const sub = updatedToday(k) ? "updated in Jira today" : done[`task-${k.toLowerCase()}`] ? `done ${done[`task-${k.toLowerCase()}`]}` :
+                      t?.due === day ? "due today" : "not updated yet";
+                    return item(`task-${k.toLowerCase()}`, `${k} · ${(t?.summary ?? "").replace(/^\[[^\]]+\]\s*-?\s*/, "")}`, sub, ok, false,
+                      picked.includes(k) && !weekend ? <button className="x" aria-label={`Remove ${k} from today`}
+                        onClick={() => act("/routine/task", { key: k, add: "0" }, `${k} removed from today`)}>×</button> : null);
+                  })}
+                  {!dayTasks.length && <p className="rt-none">No task picked for today yet.</p>}
+                  {!weekend && choices.length > 0 && (
+                    <select className="rt-add" value="" aria-label="Add today's task"
+                      onChange={(e) => e.target.value && act("/routine/task", { key: e.target.value, add: "1" }, `${e.target.value} added to today`)}>
+                      <option value="">+ Add today's task…</option>
+                      {choices.map((t) => <option key={t.key} value={t.key}>{t.key} · {t.summary.slice(0, 70)}</option>)}
+                    </select>
+                  )}
+                </div>
               );
             })}
           </section>
