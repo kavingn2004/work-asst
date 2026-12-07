@@ -148,3 +148,48 @@ def test_task_type_required_and_comment_kinds():
         botmcp.t_propose_jira_comment("BHA-463", "repo", "started the work")       # not recognisable as Repo & branch
     aid = botmcp.t_propose_jira_comment("BHA-463", "repo", "Repo & Brach: vfarm-edge / feature_pcb_build")["proposed"]
     assert db.get_doc("action", aid)[0]["args"]["kind"] == "repo"
+
+
+def test_odd_event_does_not_leave_chat_running(monkeypatch):
+    """A stream-json line whose "message" is a string once crashed the run thread and left the chat stuck "running"."""
+    class Odd(FakeClaude):
+        def __init__(self, cmd, **kw):
+            super().__init__(cmd, **kw)
+            self.stdout = io.StringIO(json.dumps({"type": "system", "message": "note"}) + "\n" +
+                                      json.dumps({"type": "result", "result": "ok", "is_error": False}) + "\n")
+    assert bot._step({"type": "system", "message": "note"}) == []
+    cid = bot.send(None, "hi", popen=Odd, wait=True)
+    assert bot.get_chat(cid)["running"] is False and bot.get_chat(cid)["messages"][-1]["text"] == "ok"
+    monkeypatch.setattr(bot, "_step", lambda ev: 1 / 0)            # any crash ends the run with an error
+    bot.send(cid, "again", popen=Odd, wait=True)
+    c = bot.get_chat(cid)
+    assert c["running"] is False and c["messages"][-1]["error"] and "ZeroDivisionError" in c["messages"][-1]["text"]
+
+
+def test_apply_refreshes_jira_after_the_write_lock(monkeypatch):
+    """The task refresh writes the database itself: run inside Apply's transaction it waited on it, and several
+    Applies in a row ended in "database is locked" (shown as "cannot rollback - no transaction is active")."""
+    from app import sources
+    monkeypatch.setattr(sources, "jira_create", lambda *a, **k: "BHA-999")
+    ran = []
+    monkeypatch.setattr(bot.subprocess, "run", lambda *a, **k: ran.append(db._active.get()))
+    db.put_doc("action", "a1", {"id": "a1", "sid": "s1", "type": "create_jira", "status": "pending", "at": bot.now(),
+                                "args": {"project": "BHA", "summary": "[VFARM] - x", "description": "", "due": None,
+                                         "assignee_id": None, "parent": "BHA-469"}})
+    assert bot.apply_action("a1", "apply")["result"] == {"key": "BHA-999"}
+    assert ran == [None]                                          # refresh ran once, with no transaction open
+
+
+def test_tx_keeps_the_real_error_when_begin_fails(tmp_path):
+    import sqlite3
+    path = tmp_path / "t.db"
+    hold = db.connect(path)
+    hold.execute("BEGIN IMMEDIATE")                               # another writer holds the lock
+    con = db.connect(path)
+    con.execute("PRAGMA busy_timeout=50")
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(db, "connect", lambda p=None: con)
+        with pytest.raises(sqlite3.OperationalError, match="locked"):
+            with db.tx(path):
+                pass
+    hold.execute("ROLLBACK")

@@ -71,7 +71,8 @@ def tx(path=None):
         yield con
         con.execute("COMMIT")
     except BaseException:
-        con.execute("ROLLBACK")
+        if con.in_transaction:  # BEGIN itself may have failed (database locked): keep that error, not a rollback error
+            con.execute("ROLLBACK")
         raise
     finally:
         _active.reset(token)

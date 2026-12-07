@@ -1,6 +1,7 @@
 """Live sources for WA Bot: input checks, git/gh commands and Jira text. Everything external is faked."""
 import io
 import json
+import urllib.error
 import subprocess
 
 import pytest
@@ -69,8 +70,14 @@ def test_jira_move_picks_transition_and_posts(monkeypatch):
 def test_jira_create_builds_fields(monkeypatch):
     monkeypatch.setattr(sources.jira, "read_env", lambda: {"JIRA_SITE": "https://x.atlassian.net", "JIRA_EMAIL": "a@b.c", "JIRA_TOKEN": "t"})
     sent = []
+    parent_level = {"BHA-441": 0, "BHA-400": 1}  # a Task, an Epic
     def opener(req, timeout):
         sent.append((req.get_method(), req.full_url, json.loads(req.data) if req.data else None))
+        if "createmeta" in req.full_url:
+            return io.BytesIO(json.dumps({"issueTypes": [{"name": "Task"}, {"name": "Subtask", "subtask": True}]}).encode())
+        if "fields=issuetype" in req.full_url:
+            k = req.full_url.split("/issue/")[1].split("?")[0]
+            return io.BytesIO(json.dumps({"fields": {"issuetype": {"hierarchyLevel": parent_level[k]}}}).encode())
         return io.BytesIO(b'{"key": "BHA-470"}')
     key = sources.jira_create("BHA", "Send PCB PDFs", "line 1\n\nline 3", "2026-12-07", "acc-1", ["pcb"], "BHA-441", opener=opener)
     assert key == "BHA-470"
@@ -79,8 +86,22 @@ def test_jira_create_builds_fields(monkeypatch):
     assert (method, url) == ("POST", "https://x.atlassian.net/rest/api/3/issue")
     assert f["project"] == {"key": "BHA"} and f["duedate"] == "2026-12-07" and f["assignee"] == {"accountId": "acc-1"}
     assert f["parent"] == {"key": "BHA-441"} and f["labels"] == ["pcb"] and len(f["description"]["content"]) == 3
+    assert f["issuetype"] == {"name": "Subtask"}               # child of a Task = the project's sub-task type
+    sources.jira_create("BHA", "Under an epic", parent="BHA-400", opener=opener)
+    assert sent[-1][2]["fields"]["issuetype"] == {"name": "Task"}  # child of an Epic stays a Task
+    sources.jira_create("BHA", "No parent", opener=opener)
+    assert sent[-1][2]["fields"]["issuetype"] == {"name": "Task"} and "parent" not in sent[-1][2]["fields"]
     with pytest.raises(ValueError):
         sources.jira_create("BHA", "  ", opener=opener)
+
+
+def test_jira_error_says_why(monkeypatch):
+    monkeypatch.setattr(sources.jira, "read_env", lambda: {"JIRA_SITE": "https://x.atlassian.net", "JIRA_EMAIL": "a@b.c", "JIRA_TOKEN": "t"})
+    def opener(req, timeout):
+        raise urllib.error.HTTPError(req.full_url, 400, "Bad Request", {},
+                                     io.BytesIO(b'{"errorMessages": [], "errors": {"issuetype": "Specify a valid issue type"}}'))
+    with pytest.raises(ValueError, match="Jira refused \\(400\\): issuetype: Specify a valid issue type"):
+        sources.jira_create("BHA", "x", opener=opener)
 
 
 def test_jira_edit_puts_summary_and_labels(monkeypatch):

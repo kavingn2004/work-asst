@@ -9,6 +9,7 @@ import os
 import re
 import subprocess
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -138,8 +139,16 @@ def _jira(path, body=None, opener=urllib.request.urlopen, method=None):
                                  data=json.dumps(body).encode() if body is not None else None,
                                  headers={"Authorization": f"Basic {auth}", "Accept": "application/json",
                                           "Content-Type": "application/json"}, method=method or ("POST" if body is not None else "GET"))
-    with opener(req, timeout=20) as r:
-        raw = r.read()
+    try:
+        with opener(req, timeout=20) as r:
+            raw = r.read()
+    except urllib.error.HTTPError as e:  # say what Jira objected to, not just "400 Bad Request"
+        try:
+            d = json.loads(e.read() or b"{}")
+            why = "; ".join([*d.get("errorMessages", []), *(f"{k}: {v}" for k, v in (d.get("errors") or {}).items())])
+        except ValueError:
+            why = ""
+        raise ValueError(f"Jira refused ({e.code}): {why or e.reason}") from None
     return json.loads(raw) if raw else {}
 
 
@@ -222,6 +231,14 @@ def jira_create(project, summary, description="", due=None, assignee_id=None, la
         fields["labels"] = [re.sub(r"\s+", "-", str(l))[:50] for l in labels]
     if parent:
         fields["parent"] = {"key": _key(parent)}
+        # Under an Epic a Task is right; under a Task or Story Jira only takes the project's sub-task type
+        level = ((_jira(f"issue/{_key(parent)}?fields=issuetype", opener=opener).get("fields") or {}).get("issuetype") or {}).get("hierarchyLevel", 0)
+        if level < 1 and issuetype == "Task":
+            meta = _jira(f"issue/createmeta/{project}/issuetypes", opener=opener)
+            sub = next((t["name"] for t in meta.get("issueTypes") or meta.get("values") or [] if t.get("subtask")), None)
+            if not sub:
+                raise ValueError(f"project {project} has no sub-task type, so {parent} cannot have child tasks")
+            fields["issuetype"] = {"name": sub}
     return _jira("issue", {"fields": fields}, opener)["key"]
 
 

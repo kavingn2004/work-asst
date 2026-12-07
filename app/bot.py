@@ -82,8 +82,9 @@ def delete_chat(cid):
 def _step(event):
     """One readable line per tool call in a stream-json event."""
     out = []
-    for part in (event.get("message") or {}).get("content") or []:
-        if part.get("type") == "tool_use":
+    msg = event.get("message") if isinstance(event, dict) else None
+    for part in (msg.get("content") or [] if isinstance(msg, dict) else []):  # some events carry message as a string
+        if isinstance(part, dict) and part.get("type") == "tool_use":
             name = part.get("name", "").split("__")[-1]
             args = ", ".join(f"{k}={str(v)[:40]}" for k, v in (part.get("input") or {}).items())
             out.append(f"{name}({args})")
@@ -116,7 +117,7 @@ def _run(cid, text, popen=subprocess.Popen):
         json.dump({"mcpServers": {"wa": {"command": sys.executable, "args": ["-m", "app.botmcp"], "cwd": str(ROOT),
                                          "env": {"WA_BOT_SID": cid, "WA_DB": str(db.DB), "PYTHONPATH": str(ROOT)}}}}, f)
         cfg = f.name
-    reply, error = "", ""
+    reply, error, p, timer = "", "", None, None
     try:
         cwd, tools = workdir(chat)
         p = popen(command(cid, chat["claude_session"], first, cfg, tools), cwd=str(cwd), stdin=subprocess.PIPE,
@@ -141,6 +142,12 @@ def _run(cid, text, popen=subprocess.Popen):
             error = (p.stderr.read() or f"claude exited with {p.returncode}").strip()[-500:]
     except OSError as e:
         error = f"could not start Claude CLI: {e}"
+    except Exception as e:  # never leave the chat stuck "running": end it with the error and stop Claude
+        error = f"bot stopped: {type(e).__name__}: {e}"
+        if p is not None:
+            p.kill()
+        if timer is not None:
+            timer.cancel()
     finally:
         os.unlink(cfg)
     acts = [a["id"] for a in db.get_all("action").values() if a["sid"] == cid and a["at"] >= started]
@@ -220,6 +227,7 @@ def supersede(applied):
 
 def apply_action(aid, decision):
     """decision 'apply' runs the queued change; 'discard' drops it. Each action is used once."""
+    refresh = False
     with db.tx():
         a = db.get_doc("action", aid)[0]
         if not a:
@@ -244,8 +252,7 @@ def apply_action(aid, decision):
             elif a["type"] == "move_jira":
                 from app import sources
                 sources.jira_move(x["key"], x["to"])  # the one write that leaves work asst: owner pressed Apply
-                subprocess.run([sys.executable, "-m", "app.jira"], cwd=str(ROOT), capture_output=True, timeout=60,
-                               env={**os.environ, "WA_DB": str(db.DB)})  # refresh the stored tasks
+                refresh = True
             elif a["type"] == "create_jira":
                 from app import sources
                 key = sources.jira_create(x["project"], x["summary"], x["description"], x["due"], x["assignee_id"],
@@ -257,16 +264,14 @@ def apply_action(aid, decision):
                         a["result"]["moved_to"] = x["status"]
                     except ValueError as e:  # created; only the move failed: say so on the card
                         a["result"]["move_error"] = str(e)
-                subprocess.run([sys.executable, "-m", "app.jira"], cwd=str(ROOT), capture_output=True, timeout=60,
-                               env={**os.environ, "WA_DB": str(db.DB)})
+                refresh = True
             elif a["type"] in ("edit_jira", "comment_jira"):
                 from app import sources
                 if a["type"] == "edit_jira":
                     sources.jira_edit(x["key"], x.get("summary"), x.get("add_labels") or [])
                 else:
                     sources.jira_comment(x["key"], x["text"])
-                subprocess.run([sys.executable, "-m", "app.jira"], cwd=str(ROOT), capture_output=True, timeout=60,
-                               env={**os.environ, "WA_DB": str(db.DB)})
+                refresh = True
             elif a["type"] == "add_reminder":
                 reminders.add(x["text"], x["at"], x.get("repeat", "none"))
             elif a["type"] == "update_project":
@@ -279,4 +284,7 @@ def apply_action(aid, decision):
         db.put_doc("action", aid, a)
         if decision == "apply":
             supersede(a)
+    if refresh:  # after the write lock is released: the refresh writes the tasks itself and must not wait on us
+        subprocess.run([sys.executable, "-m", "app.jira"], cwd=str(ROOT), capture_output=True, timeout=60,
+                       env={**os.environ, "WA_DB": str(db.DB)})
     return a
