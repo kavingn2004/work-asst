@@ -441,9 +441,16 @@ function Tasks({ st, act }: { st: State; act: Act }) {
     return () => { removeEventListener("wa:nav", on); removeEventListener("popstate", on); }; }, []);
   // "My tasks": assigned to me. "Given to team": tasks I created that someone else works on (kept out of my counts).
   const [view, setView] = useState(() => (query("view") === "team" ? "team" : "mine"));
-  const pickView = (v: string) => { setView(v); history.replaceState(null, "", v === "team" ? "/tasks?view=team" : "/tasks"); };
+  const pickView = (v: string) => { setView(v); setMember("All"); history.replaceState(null, "", v === "team" ? "/tasks?view=team" : "/tasks"); };
   const team = view === "team";
-  const every = team ? st.jira.team ?? [] : st.jira.issues, lp = st.jira.last_pull;
+  const [member, setMember] = useState(() => query("member") ?? "All");
+  const pickMember = (m: string) => { setMember(m); history.replaceState(null, "", m === "All" ? "/tasks?view=team" : `/tasks?view=team&member=${encodeURIComponent(m)}`); };
+  const teamAll = st.jira.team ?? [];
+  // people I gave tasks to, most open tasks first
+  const members = [...new Set(teamAll.map((t) => t.assignee ?? "Unassigned"))]
+    .map((m) => ({ m, list: teamAll.filter((t) => (t.assignee ?? "Unassigned") === m) }))
+    .sort((a, b) => b.list.filter((t) => t.category !== "done").length - a.list.filter((t) => t.category !== "done").length || a.m.localeCompare(b.m));
+  const every = team ? teamAll.filter((t) => member === "All" || (t.assignee ?? "Unassigned") === member) : st.jira.issues, lp = st.jira.last_pull;
   const all = proj === "All" ? every : every.filter((t) => projectOf(t) === proj);
   const tabs = ["All", ...PROJECTS, ...(every.some((t) => projectOf(t) === "Other") ? ["Other"] : [])];
   const late = (t: JiraIssue) => t.category !== "done" && !!t.due && t.due < st.today;
@@ -475,6 +482,14 @@ function Tasks({ st, act }: { st: State; act: Act }) {
           Given to team <b>{(st.jira.team ?? []).filter((t) => t.category !== "done").length}</b></button>
       </div>
       {team && <p className="tabnote">Tasks you created that someone else works on. They do not count in your own numbers or Work score.</p>}
+      {team && (
+        <div className="chips members" role="tablist" aria-label="Member">
+          {[{ m: "All", list: teamAll }, ...members].map(({ m, list }) => (
+            <button key={m} role="tab" aria-selected={member === m} className={`chip${member === m ? " on" : ""}`} onClick={() => pickMember(m)}>
+              {m} <b>{list.filter((t) => t.category !== "done").length} / {list.length}</b></button>
+          ))}
+        </div>
+      )}
       <div className="subtabs" role="tablist">{tabs.map((p) => (
         <button key={p} role="tab" aria-selected={proj === p} className={proj === p ? "on" : ""} onClick={() => pickProj(p)}>
           {p} <b title="open / total">{((xs) => `${xs.filter((t) => t.category !== "done").length} / ${xs.length}`)(p === "All" ? every : every.filter((t) => projectOf(t) === p))}</b></button>
