@@ -439,7 +439,11 @@ function Tasks({ st, act }: { st: State; act: Act }) {
   const pickProj = (p: string) => { setProj(p); store("wa-jira-project", p); };
   useEffect(() => { const on = () => setChip(param()); addEventListener("wa:nav", on); addEventListener("popstate", on);
     return () => { removeEventListener("wa:nav", on); removeEventListener("popstate", on); }; }, []);
-  const every = st.jira.issues, lp = st.jira.last_pull;
+  // "My tasks": assigned to me. "Given to team": tasks I created that someone else works on (kept out of my counts).
+  const [view, setView] = useState(() => (query("view") === "team" ? "team" : "mine"));
+  const pickView = (v: string) => { setView(v); history.replaceState(null, "", v === "team" ? "/tasks?view=team" : "/tasks"); };
+  const team = view === "team";
+  const every = team ? st.jira.team ?? [] : st.jira.issues, lp = st.jira.last_pull;
   const all = proj === "All" ? every : every.filter((t) => projectOf(t) === proj);
   const tabs = ["All", ...PROJECTS, ...(every.some((t) => projectOf(t) === "Other") ? ["Other"] : [])];
   const late = (t: JiraIssue) => t.category !== "done" && !!t.due && t.due < st.today;
@@ -464,6 +468,13 @@ function Tasks({ st, act }: { st: State; act: Act }) {
       {!login && lp && !lp.ok && (
         <div className="banner">{lp.reason?.includes("not set up") ? "Jira is not connected yet." : "Jira did not answer with your login."} Press <b>{st.jira.login.token_set ? "Change Jira key" : "Add Jira key"}</b> and paste your email and API token.</div>
       )}
+      <div className="viewswitch" role="tablist" aria-label="Whose tasks">
+        <button role="tab" aria-selected={!team} className={!team ? "on" : ""} onClick={() => pickView("mine")}>
+          My tasks <b>{st.jira.issues.filter((t) => t.category !== "done").length}</b></button>
+        <button role="tab" aria-selected={team} className={team ? "on" : ""} onClick={() => pickView("team")}>
+          Given to team <b>{(st.jira.team ?? []).filter((t) => t.category !== "done").length}</b></button>
+      </div>
+      {team && <p className="tabnote">Tasks you created that someone else works on. They do not count in your own numbers or Work score.</p>}
       <div className="subtabs" role="tablist">{tabs.map((p) => (
         <button key={p} role="tab" aria-selected={proj === p} className={proj === p ? "on" : ""} onClick={() => pickProj(p)}>
           {p} <b title="open / total">{((xs) => `${xs.filter((t) => t.category !== "done").length} / ${xs.length}`)(p === "All" ? every : every.filter((t) => projectOf(t) === p))}</b></button>
@@ -502,7 +513,8 @@ function Tasks({ st, act }: { st: State; act: Act }) {
               <div className="row tight"><span className="pill">{t.status}</span><span className="sid">{t.key}</span>
                 {proj === "All" && <span className="tag">{projectOf(t) === "Other" ? t.project_name || t.project : projectOf(t)}</span>}
                 {(t.types ?? []).map((x) => <span key={x} className="tag kind">{x}</span>)}
-                {t.reporter && t.assignee && t.reporter !== t.assignee && <span className="tag by">created by {t.reporter.split(" ")[0]}</span>}
+                {team && t.assignee && <span className="tag who">{t.assignee}</span>}
+                {!team && t.reporter && t.assignee && t.reporter !== t.assignee && <span className="tag by">created by {t.reporter.split(" ")[0]}</span>}
                 {t.priority && <span className="tag">{t.priority}</span>}</div>
               <h2>{t.summary}</h2>
               <div className="stamps">

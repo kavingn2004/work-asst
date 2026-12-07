@@ -455,3 +455,9 @@ a.bell-row:hover { background: var(--panel2); }
 .rt-add { margin: 6px 0 2px; width: 100%; font: inherit; font-size: 12.5px; padding: 6px 8px; border: 1px dashed var(--bd); border-radius: 8px;
   background: var(--panel); color: var(--fg); }
 .tag.by { border-color: var(--teal); color: var(--teal); text-transform: none; }
+
+.viewswitch { display: inline-flex; gap: 4px; padding: 4px; margin-bottom: 10px; border-radius: 12px; background: var(--panel); border: 1px solid var(--bd); box-shadow: var(--sh); }
+.viewswitch button { border: 0; background: none; font: inherit; font-size: 14px; font-weight: 600; padding: 8px 16px; border-radius: 9px; color: var(--mut); cursor: pointer; }
+.viewswitch button b { font-size: 11.5px; margin-left: 6px; padding: 0 7px; border-radius: 8px; background: var(--panel2); }
+.viewswitch .on { background: var(--fg); color: var(--bg); } .viewswitch .on b { background: rgba(255,255,255,.2); }
+.tag.who { border-color: var(--blue); background: var(--blue); color: #fff; text-transform: none; }

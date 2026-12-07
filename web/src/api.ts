@@ -92,7 +92,7 @@ export interface State {
   drafts: Record<"bha" | "jira" | "stacx", DraftTab>;
   loops: Loop[];
   last_pull: LastPull | null;
-  jira: { issues: JiraIssue[]; last_pull: { at: string; ok: boolean; reason?: string; issues?: number } | null;
+  jira: { issues: JiraIssue[]; team: JiraIssue[]; last_pull: { at: string; ok: boolean; reason?: string; issues?: number } | null;
           login: { site: string; email: string; token_set: boolean } };
   projects: Record<string, ProjectSummary>;
   reminders: Reminder[];

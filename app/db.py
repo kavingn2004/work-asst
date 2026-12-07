@@ -34,6 +34,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5 (kind UNINDEXED, id UNINDEX
 SEARCH_FIELDS = {
     "item": ("id", "title", "about", "how_to_close", "close_msg", "status"),
     "jira": ("key", "summary", "status", "parent", "project_name"),
+    "jira_team": ("key", "summary", "status", "assignee"),
     "repo": ("repo",),
     "project": ("about", "done", "working", "todo", "blockers"),
     "draft": ("text",),

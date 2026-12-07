@@ -71,3 +71,13 @@ def test_save_login_keeps_other_lines_and_is_private(tmp_path):
     for bad in (("https://evil.com", "a@b.c", "t"), ("https://x.atlassian.net", "nope", "t"), ("https://x.atlassian.net", "a@b.c", "t\nJIRA_SITE=x")):
         with pytest.raises(ValueError):
             jira.save_login(*bad, p)
+
+
+def test_run_keeps_team_tasks_apart(tmp_path, monkeypatch):
+    p = tmp_path / "w.db"
+    mine, theirs = {"key": "BHA-1", "updated": "2026-12-07"}, {"key": "BHA-2", "updated": "2026-12-07", "assignee": "Madhan Kumar"}
+    monkeypatch.setattr(jira, "fetch", lambda env, jql=None: [theirs] if jql == jira.TEAM_JQL else [mine])
+    assert jira.run(p, env=ENV) == 0
+    d = jira.load(p)
+    assert [i["key"] for i in d["issues"]] == ["BHA-1"] and [i["key"] for i in d["team"]] == ["BHA-2"]
+    assert d["meta"]["last_pull"]["team"] == 1

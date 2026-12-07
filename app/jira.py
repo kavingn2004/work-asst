@@ -122,14 +122,14 @@ def normalise(issue, site):
             "url": f"{site}/browse/{issue['key']}"}
 
 
-def fetch(env, timeout=20):
+def fetch(env, timeout=20, jql=None):
     site = (env.get("JIRA_SITE") or "").rstrip("/")
     if not (site.startswith("https://") and env.get("JIRA_EMAIL") and env.get("JIRA_TOKEN")):
         raise JiraError("Jira not set up: put JIRA_SITE, JIRA_EMAIL and JIRA_TOKEN in .env")
     auth = base64.b64encode(f"{env['JIRA_EMAIL']}:{env['JIRA_TOKEN']}".encode()).decode()
     issues, token = [], None
     for _ in range(20):  # 100 a page; 2,000 tasks is plenty
-        q = {"jql": env.get("JIRA_JQL") or JQL, "fields": FIELDS, "maxResults": "100"}
+        q = {"jql": jql or env.get("JIRA_JQL") or JQL, "fields": FIELDS, "maxResults": "100"}
         if token:
             q["nextPageToken"] = token
         req = urllib.request.Request(f"{site}/rest/api/3/search/jql?{urllib.parse.urlencode(q)}",
@@ -151,23 +151,32 @@ def fetch(env, timeout=20):
     return issues
 
 
+# "Given to team": tasks Kavin created that someone else works on. Kept apart (kind jira_team) so his own counts and
+# Work score only use tasks assigned to him.
+TEAM_JQL = "reporter = currentUser() AND assignee != currentUser() ORDER BY updated DESC"
+
+
 def load(path=None):
     with db.reader(path):
-        issues = sorted(db.get_all("jira", path).values(), key=lambda i: i.get("updated") or "", reverse=True)
-        return {"meta": {"last_pull": db.get_meta("jira_last_pull", None, path)}, "issues": issues}
+        by_updated = lambda kind: sorted(db.get_all(kind, path).values(), key=lambda i: i.get("updated") or "", reverse=True)  # noqa: E731
+        return {"meta": {"last_pull": db.get_meta("jira_last_pull", None, path)}, "issues": by_updated("jira"),
+                "team": by_updated("jira_team")}
 
 
 def run(path=None, env=None, now=None):
     """Fail closed: on any error the old tasks stay and the reason is recorded. Exit code."""
     at = now or datetime.now().astimezone().isoformat(timespec="seconds")
+    env = env if env is not None else read_env()
     try:
-        issues = fetch(env if env is not None else read_env())  # network first, outside the write lock
-        last, code = {"at": at, "ok": True, "reason": "", "issues": len(issues)}, 0
+        issues = fetch(env)  # network first, outside the write lock
+        team = fetch(env, jql=TEAM_JQL)
+        last, code = {"at": at, "ok": True, "reason": "", "issues": len(issues), "team": len(team)}, 0
     except JiraError as e:
-        issues, last, code = None, {"at": at, "ok": False, "reason": str(e)}, 1
+        issues, team, last, code = None, None, {"at": at, "ok": False, "reason": str(e)}, 1
     with db.tx(path):
         if issues is not None:
             db.put_all("jira", {i["key"]: i for i in issues}, path)
+            db.put_all("jira_team", {i["key"]: i for i in team}, path)
         db.put_meta("jira_last_pull", last, path)
     print(json.dumps(last))
     return code

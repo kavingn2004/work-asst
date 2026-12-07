@@ -328,7 +328,7 @@ def api_state():
                                  when=loops.when_text(it, today)))
     out["last_pull"] = data["meta"].get("last_pull")
     j = jira.load()
-    out["jira"] = {"issues": j["issues"], "last_pull": j["meta"].get("last_pull"), "login": jira.login_status()}
+    out["jira"] = {"issues": j["issues"], "team": j["team"], "last_pull": j["meta"].get("last_pull"), "login": jira.login_status()}
     out["projects"] = projects.load()
     out["repos"] = repos.load()
     out["reminders"] = reminders.all_()
