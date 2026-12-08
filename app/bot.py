@@ -6,6 +6,7 @@ Chats are kind "chat" docs; proposed changes are kind "action" docs.
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -18,7 +19,8 @@ from pathlib import Path
 from app import db, drafts, loops, projects, reminders, uploads
 
 ROOT = Path(__file__).resolve().parent.parent
-CLAUDE = os.environ.get("WA_CLAUDE", "claude")
+# The service's PATH may lack ~/.local/bin (where the CLI installs itself), so look there too.
+CLAUDE = os.environ.get("WA_CLAUDE") or shutil.which("claude") or str(Path.home() / ".local/bin/claude")
 TIMEOUT = 300
 RUNS = {}  # chat id -> {"steps": [...], "started": t}; a chat is "running" while it is in here
 LOCK = threading.Lock()
@@ -73,6 +75,18 @@ def get_chat(cid):
             "started": run["started"] if run else None}
 
 
+def rename_chat(cid, title):
+    title = (title or "").strip()
+    if not title or len(title) > 120:
+        raise ValueError("chat name: 1 to 120 characters")
+    with db.tx():
+        chat = db.get_doc("chat", cid)[0]
+        if not chat:
+            raise ValueError("no such chat")
+        chat["title"] = title
+        db.put_doc("chat", cid, chat)
+
+
 def delete_chat(cid):
     with db.tx():
         db.put_all("chat", {k: v for k, v in db.get_all("chat").items() if k != cid})
@@ -122,6 +136,9 @@ def _run(cid, text, popen=subprocess.Popen):
         cwd, tools = workdir(chat)
         p = popen(command(cid, chat["claude_session"], first, cfg, tools), cwd=str(cwd), stdin=subprocess.PIPE,
                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        RUNS[cid]["proc"] = p
+        if RUNS[cid].get("stopped"):  # Stop pressed before Claude started
+            p.kill()
         timer = threading.Timer(TIMEOUT, p.kill)
         timer.start()
         p.stdin.write(text)
@@ -151,13 +168,26 @@ def _run(cid, text, popen=subprocess.Popen):
     finally:
         os.unlink(cfg)
     acts = [a["id"] for a in db.get_all("action").values() if a["sid"] == cid and a["at"] >= started]
+    stopped = RUNS[cid].get("stopped") and not reply
     with db.tx():
         chat = db.get_doc("chat", cid)[0]
-        chat["messages"].append({"role": "bot", "text": reply if not error else f"Bot error: {error}", "at": now(),
-                                 "steps": RUNS[cid]["steps"], "actions": acts, "error": bool(error)})
+        chat["messages"].append({"role": "bot", "text": "Stopped." if stopped else reply if not error else f"Bot error: {error}",
+                                 "at": now(), "steps": RUNS[cid]["steps"], "actions": acts, "error": bool(error) and not stopped,
+                                 **({"stopped": True} if stopped else {})})
         chat["updated"] = now()
         db.put_doc("chat", cid, chat)
     RUNS.pop(cid, None)
+
+
+def stop(cid):
+    """Stop the answer being written for this chat (the page sends this on Esc). ValueError if nothing is running."""
+    with LOCK:
+        run = RUNS.get(cid)
+        if not run:
+            raise ValueError("the bot is not answering this chat")
+        run["stopped"] = True
+        if run.get("proc"):
+            run["proc"].kill()
 
 
 def send(cid, text, popen=subprocess.Popen, wait=False, files=()):

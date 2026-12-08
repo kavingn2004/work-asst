@@ -82,6 +82,8 @@ export interface RepoPR {
 
 export interface Reminder { id: string; text: string; at: string; repeat: "none" | "weekdays"; done: boolean }
 
+export interface Note { id: string; title?: string; text: string; updated: string }
+
 export interface ProjectSummary {
   about: string; done: string; working: string; todo: string; blockers: string;
   updated_at: string | null; updated_by: string | null;
@@ -96,6 +98,7 @@ export interface State {
           login: { site: string; email: string; token_set: boolean } };
   projects: Record<string, ProjectSummary>;
   reminders: Reminder[];
+  notes: Note[];
   pending_actions: { id: string; sid: string; type: string }[];
   today_changes: { at: string; kind: string; id: string; op: string }[];
   routine_done: Record<string, string>;  // routine item -> time ticked today

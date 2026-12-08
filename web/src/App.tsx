@@ -3,10 +3,11 @@ import { DRAFT_KEYS, getState, post, upload, type DraftKey, type JiraIssue, type
 import { Icon } from "./icons";
 import Bot from "./Bot";
 import Bell from "./Bell";
+import Notes from "./Notes";
 import Today from "./Today";
 
-type Route = "home" | DraftKey | "loops" | "tasks" | "p-vfarm" | "p-edge" | "p-rag" | "bot" | "today";
-const ROUTES: Route[] = ["home", ...DRAFT_KEYS, "loops", "tasks", "p-vfarm", "p-edge", "p-rag", "bot", "today"];
+type Route = "home" | DraftKey | "loops" | "tasks" | "p-vfarm" | "p-edge" | "p-rag" | "bot" | "today" | "notes";
+const ROUTES: Route[] = ["home", ...DRAFT_KEYS, "loops", "tasks", "p-vfarm", "p-edge", "p-rag", "bot", "today", "notes"];
 const PROJ_ROUTE: Record<string, string> = { "p-vfarm": "VFARM", "p-edge": "VFARM EDGE", "p-rag": "RAG" };
 const SHORT: Record<DraftKey, string> = { bha: "BHA", jira: "Jira", stacx: "Stacx" };
 const STATES: LoopState[] = ["overdue", "today", "urgent", "later", "closed"];
@@ -159,6 +160,7 @@ export default function App() {
         <div className="topbar">
           <button className="iconbtn only-m" onClick={() => setMenu(true)} aria-label="Open menu"><Icon name="menu" /></button>
           <span className="spacer" />
+          <a className={`iconbtn${route === "notes" ? " on" : ""}`} href="/notes" aria-label="Notes" title="Notes"><Icon name="note" size={16} /></a>
           {st && <Bell st={st} act={act} toast={setToast} />}
           <Clock />
           <button className="iconbtn" onClick={flipTheme} aria-label={dark ? "Light mode" : "Dark mode"}>
@@ -170,6 +172,7 @@ export default function App() {
           : route === "loops" ? <Loops st={st} counts={counts} act={act} copy={copy} confirm={confirm} />
           : route === "tasks" ? <Tasks st={st} act={act} />
           : route === "bot" ? <Bot />
+          : route === "notes" ? <Notes st={st} copy={copy} confirm={confirm} />
           : route === "today" ? <Today st={st} act={act} copy={copy} />
           : PROJ_ROUTE[route] ? <Project key={route} name={PROJ_ROUTE[route]} st={st} act={act} />
           : <Drafts k={route as DraftKey} st={st} act={act} copy={copy} confirm={confirm} />}

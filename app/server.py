@@ -18,7 +18,7 @@ import urllib.parse
 import urllib.request
 from urllib.parse import parse_qs, quote, urlencode, urlparse
 
-from app import bot, db, drafts, jira, loops, projects, reminders, repos, routine, sources, uploads
+from app import bot, db, drafts, jira, loops, notes, projects, reminders, repos, routine, sources, uploads
 
 HISTORY = drafts.History(drafts.FILES)
 # Threads of this server; loops.locked() is what keeps the separate pull timer process out.
@@ -34,7 +34,7 @@ CDP = os.environ.get("WA_CDP", "http://127.0.0.1:9222")
 # Open buttons may only send Chrome to these sites (the loop record, its Slack thread, the dashboard).
 OPEN_HOSTS = ("slack.com", "airtable.com", "dashboard.bhanetwork.org", "atlassian.net")
 # Addresses of the React page (it routes them itself); "/" with ?f=… is still the old HTML page.
-PAGES = {"/home", "/bha", "/jira", "/stacx", "/loops", "/tasks", "/vfarm", "/vfarm-edge", "/rag", "/bot", "/today"}
+PAGES = {"/home", "/bha", "/jira", "/stacx", "/loops", "/tasks", "/vfarm", "/vfarm-edge", "/rag", "/bot", "/today", "/notes"}
 WEB = Path(os.environ.get("WA_WEB", Path(__file__).resolve().parent.parent / "web" / "dist"))  # built React page
 
 CSS = """
@@ -332,6 +332,7 @@ def api_state():
     out["projects"] = projects.load()
     out["repos"] = repos.load()
     out["reminders"] = reminders.all_()
+    out["notes"] = notes.all_()
     out["routine_done"] = routine.done_on(today)
     out["routine_tasks"] = routine.tasks_on(today)
     # today's changes from the history table, for the Today page ("what I've done today")
@@ -503,7 +504,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": True})
             except ValueError as e:
                 return self.send_error(400, str(e)[:200])
-        if self.path in ("/bot/send", "/bot/action", "/bot/delete"):
+        if self.path in ("/notes/save", "/notes/delete"):
+            if not self.headers.get("X-WA"):
+                return self.send_error(403, "not from the work asst page")
+            form = {k: v[0] for k, v in parse_qs(self.rfile.read(n).decode(), keep_blank_values=True).items()}
+            try:
+                if self.path == "/notes/save":
+                    return self._json(notes.save(form.get("text", ""), form.get("id", ""), form.get("title", "")))
+                notes.delete(form.get("id", ""))
+                return self._json({"ok": True})
+            except ValueError as e:
+                return self.send_error(400, str(e)[:200])
+        if self.path in ("/bot/send", "/bot/action", "/bot/delete", "/bot/stop", "/bot/rename"):
             if not self.headers.get("X-WA"):  # only the work asst page may start the bot or apply its changes
                 return self.send_error(403, "not from the work asst page")
             form = {k: v[0] for k, v in parse_qs(self.rfile.read(n).decode(), keep_blank_values=True).items()}
@@ -513,6 +525,12 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"id": bot.send(form.get("id") or None, form.get("text", ""), files=files)})
                 if self.path == "/bot/action":
                     return self._json(bot.apply_action(form.get("id", ""), form.get("decision", "")))
+                if self.path == "/bot/rename":
+                    bot.rename_chat(form.get("id", ""), form.get("title", ""))
+                    return self._json({"ok": True})
+                if self.path == "/bot/stop":
+                    bot.stop(form.get("id", ""))
+                    return self._json({"ok": True})
                 bot.delete_chat(form.get("id", ""))
                 return self._json({"ok": True})
             except (ValueError, KeyError, IndexError) as e:

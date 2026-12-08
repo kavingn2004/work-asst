@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { errText, post, upload, type UploadedFile } from "./api";
 import { Icon } from "./icons";
 
-interface Msg { role: "user" | "bot"; text: string; at: string; steps?: string[]; actions?: string[]; error?: boolean; files?: UploadedFile[] }
+interface Msg { role: "user" | "bot"; text: string; at: string; steps?: string[]; actions?: string[]; error?: boolean; stopped?: boolean; files?: UploadedFile[] }
 interface Action { id: string; type: string; args: Record<string, any>; why: string; status: "pending" | "applied" | "discarded" | "superseded";
   result?: { key?: string; moved_to?: string; move_error?: string } }
 interface Chat { id: string; title: string; updated: string; messages: Msg[]; actions: Record<string, Action>; running: boolean; live_steps: string[]; started: number | null }
@@ -60,6 +60,7 @@ function Thinking({ steps, started }: { steps: string[]; started: number | null 
         <small>{Math.round((Date.now() - t0) / 1000)}s</small></div>
       <div className="ticker" key={tick}><Icon name="loops" size={12} /> {steps.length ? nice(line) : line}…</div>
       {steps.length > 0 && <small className="think-n">{steps.length} step{steps.length > 1 ? "s" : ""} so far</small>}
+      <small className="think-n">Press <kbd>Esc</kbd> to stop</small>
     </div>
   );
 }
@@ -114,6 +115,9 @@ export default function Bot() {
   const [err, setErr] = useState("");
   const [picked, setPicked] = useState<File[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const [copied, setCopied] = useState<number | null>(null);
+  const [naming, setNaming] = useState<{ id: string; title: string } | null>(null);  // chat being renamed
   const end = useRef<HTMLDivElement>(null);
 
   const loadRows = () => fetch("/api/bot").then((r) => r.json()).then(setRows).catch(() => {});
@@ -140,10 +144,30 @@ export default function Bot() {
       loadRows();
     } catch (e) { setErr(String(e)); }
   };
+  const stop = () => { if (chat?.running) post("/bot/stop", { id: chat.id }).then(() => loadChat(chat.id)).catch((e) => setErr(String(e))); };
+  useEffect(() => {  // Esc anywhere on the page stops the answer being written
+    if (!chat?.running) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); stop(); } };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [chat?.running, chat?.id]);
+  const copy = (i: number, s: string) =>
+    navigator.clipboard.writeText(s).then(() => { setCopied(i); setTimeout(() => setCopied(null), 1500); }, () => setErr("Copy failed"));
+  const edit = (s: string) => { setText(s); box.current?.focus(); };  // back into the box to change and send again
   const remove = async (id: string) => {
     await post("/bot/delete", { id });
     if (id === cid) setCid(null);
     loadRows();
+  };
+
+  const rename = async () => {
+    if (!naming) return;
+    const { id, title } = naming;
+    setNaming(null);
+    if (!title.trim() || title.trim() === rows.find((r) => r.id === id)?.title) return;
+    try { await post("/bot/rename", { id, title }); } catch (e) { setErr(String(e)); }
+    loadRows();
+    if (id === cid) loadChat(id);
   };
 
   return (
@@ -157,7 +181,12 @@ export default function Bot() {
           {!rows.length && <p className="none">No chats yet.</p>}
           {rows.map((r) => (
             <div key={r.id} className={`chatrow${r.id === cid ? " on" : ""}`}>
-              <button className="linklike" onClick={() => setCid(r.id)}>{r.title}</button>
+              {naming?.id === r.id
+                ? <input className="chat-name" autoFocus value={naming.title} maxLength={120} aria-label="Chat name"
+                    onChange={(e) => setNaming({ id: r.id, title: e.target.value })} onBlur={rename}
+                    onKeyDown={(e) => { if (e.key === "Enter") rename(); if (e.key === "Escape") { e.stopPropagation(); setNaming(null); } }} />
+                : <button className="linklike" onClick={() => setCid(r.id)} onDoubleClick={() => setNaming({ id: r.id, title: r.title })}>{r.title}</button>}
+              <button className="x ren" title="Rename chat" aria-label="Rename chat" onClick={() => setNaming({ id: r.id, title: r.title })}><Icon name="edit" size={13} /></button>
               <button className="x" title="Delete chat" aria-label="Delete chat" onClick={() => remove(r.id)}>×</button>
             </div>
           ))}
@@ -168,7 +197,8 @@ export default function Bot() {
               <div className="ideas"><b>Try:</b>{IDEAS.map((i) => <button key={i} className="chip" onClick={() => send(i)}>{i}</button>)}</div>
             )}
             {chat?.messages.map((m, i) => (
-              <div key={i} className={`msg ${m.role}${m.error ? " err" : ""}`}>
+              <div key={i} className={`msg-wrap ${m.role}`}>
+              <div className={`msg ${m.role}${m.error ? " err" : ""}${m.stopped ? " stopped" : ""}`}>
                 {m.role === "bot" && m.steps && m.steps.length > 0 && (
                   <details className="steps"><summary>Looked up {m.steps.length} thing{m.steps.length > 1 ? "s" : ""}</summary>
                     <ol>{m.steps.map((s, j) => <li key={j}><code>{s}</code></li>)}</ol></details>
@@ -179,6 +209,13 @@ export default function Bot() {
                     {f.type.startsWith("image/") ? <img src={`/files/${f.file}`} alt={f.name} /> : <Icon name="bha" size={14} />}<span>{f.name}</span></a>
                 ))}</div>}
                 {(m.actions ?? []).map((aid) => chat.actions[aid] && <ActionCard key={aid} a={chat.actions[aid]} done={() => loadChat(chat.id)} />)}
+              </div>
+                {m.text && !m.stopped && <div className="msg-tools">
+                  <button type="button" className="icon-btn" title={copied === i ? "Copied" : "Copy"} aria-label={copied === i ? "Copied" : "Copy"}
+                    onClick={() => copy(i, m.text)}><Icon name={copied === i ? "closed" : "copy"} size={14} /></button>
+                  {m.role === "user" && <button type="button" className="icon-btn" disabled={chat.running} aria-label="Edit question"
+                    title="Edit: put this question back in the box to change and send again" onClick={() => edit(m.text)}><Icon name="edit" size={14} /></button>}
+                </div>}
               </div>
             ))}
             {chat?.running && <Thinking steps={chat.live_steps} started={chat.started} />}
@@ -194,7 +231,7 @@ export default function Bot() {
               onChange={(e) => { setPicked([...picked, ...Array.from(e.target.files ?? [])]); e.target.value = ""; }} />
             <button type="button" className="btn clip" title="Attach files for WA Bot to read" aria-label="Attach files"
               onClick={() => fileInput.current?.click()} disabled={chat?.running}>📎</button>
-            <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} placeholder="Ask WA Bot…  (Enter to send, Shift+Enter for a new line)"
+            <textarea ref={box} value={text} onChange={(e) => setText(e.target.value)} rows={2} placeholder="Ask WA Bot…  (Enter to send, Shift+Enter for a new line)"
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} disabled={chat?.running} />
             <button className="btn primary" disabled={(!text.trim() && !picked.length) || chat?.running}>Send</button>
           </form>

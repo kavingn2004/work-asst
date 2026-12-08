@@ -193,3 +193,49 @@ def test_tx_keeps_the_real_error_when_begin_fails(tmp_path):
             with db.tx(path):
                 pass
     hold.execute("ROLLBACK")
+
+
+def test_stop_ends_the_answer():
+    """Esc on the page posts /bot/stop: Claude is killed and the chat gets "Stopped." instead of hanging."""
+    import threading
+    gate = threading.Event()
+
+    class Slow(FakeClaude):
+        def __init__(self, cmd, **kw):
+            super().__init__(cmd, **kw)
+            def lines():                                                 # no output until killed, like a CLI still thinking
+                gate.wait(5)
+                return
+                yield
+            self.stdout = lines()
+            self.returncode = 0
+        def kill(self):
+            self.returncode = -9
+            gate.set()
+        def wait(self):
+            return self.returncode
+    cid = bot.send(None, "long question", popen=Slow)
+    import time
+    for _ in range(50):
+        if bot.RUNS.get(cid, {}).get("proc"):
+            break
+        time.sleep(0.02)
+    bot.stop(cid)
+    for _ in range(100):
+        if not bot.get_chat(cid)["running"]:
+            break
+        time.sleep(0.02)
+    m = bot.get_chat(cid)["messages"][-1]
+    assert m["text"] == "Stopped." and m.get("stopped") and not m["error"]
+    with pytest.raises(ValueError):
+        bot.stop(cid)                                                    # nothing running any more
+
+
+def test_rename_chat():
+    from app import db
+    db.put_doc("chat", "c1", {"id": "c1", "title": "old", "created": "x", "updated": "x", "messages": []})
+    bot.rename_chat("c1", "  pH 4 plan  ")
+    assert db.get_doc("chat", "c1")[0]["title"] == "pH 4 plan"
+    for bad in (("c1", ""), ("c1", "x" * 121), ("nope", "x")):
+        with pytest.raises(ValueError):
+            bot.rename_chat(*bad)
