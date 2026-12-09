@@ -168,7 +168,7 @@ export default function Today({ st, act, copy }: { st: State; act: Act; copy: (t
       .map((l) => ({ ...loopRow(l, "closed"), at: closedWhen(l) })),
     ...st.jira.issues.filter((t) => localDay(t.resolved) === day && !(st.jira_cleanup_today ?? []).includes(t.key))
       .map((t) => ({ ...jiraRow(t, "Jira Done"), at: t.resolved ?? "" })),  // bulk clean-up of long-idle tasks left out
-    ...Object.entries(st.repos ?? {}).flatMap(([proj, r]) => r.merged.filter((p) => localDay(p.merged) === day)
+    ...Object.entries(st.repos ?? {}).flatMap(([proj, r]) => r.merged.filter((p) => p.mine && localDay(p.merged) === day)
       .map((p) => ({ k: `#${p.number}`, t: p.title, href: p.url, ext: true, sub: `${proj} · merged`, at: p.merged ?? "" }))),
     ...(["bha", "jira", "stacx"] as const).flatMap((k) => st.drafts[k].sections
       .filter((s) => s.generated && localDay(new Date(s.generated * 1000).toISOString()) === day)
