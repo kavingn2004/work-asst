@@ -5,6 +5,7 @@ and propose changes; a change happens only when the owner presses Apply (apply_a
 Chats are kind "chat" docs; proposed changes are kind "action" docs.
 """
 import json
+import mimetypes
 import os
 import shutil
 import subprocess
@@ -47,8 +48,8 @@ Rules:
   (branch / commit / PR / PR merged links, from repo_log and pr_view). CRM tasks take any comments; the rule does not
   apply to them. list_jira shows which are there (steps). Propose missing ones with propose_jira_comment;
   when all three are there the task is ready to move.
-- Creating a Jira task (propose_create_jira, for Kavin or a teammate) and moving one (propose_move_jira) are the only
-  changes that reach outside work asst, and only after Kavin presses Apply. Read anyone's tasks with jira_search. Nothing is ever sent to Slack or the dashboard. Check jira_transitions first when unsure of the status name.
+- Creating a Jira task (propose_create_jira, for Kavin or a teammate), moving one (propose_move_jira) and attaching repo
+  files to one (propose_attach_jira, any branch) are the only changes that reach outside work asst, and only after Kavin presses Apply. Read anyone's tasks with jira_search. Nothing is ever sent to Slack or the dashboard. Check jira_transitions first when unsure of the status name.
 - Drafts follow Kavin's formats (check-ins, close messages) from his instructions. Simple English, short sentences.
 - Files Kavin attaches are listed in his message; open them with the Read tool (images, PDFs, text). You cannot read
   any other file.
@@ -231,6 +232,8 @@ def target(a):
         return ("loop", x.get("id"), a["type"] if a["type"] != "edit_loop" else ",".join(sorted(x.get("fields", {}))))
     if a["type"] in ("move_jira", "edit_jira"):
         return (a["type"], x.get("key"))
+    if a["type"] == "attach_jira":
+        return ("attach", x.get("key"), ",".join(f["name"] for f in x.get("files", [])))
     if a["type"] == "comment_jira":
         return ("comment", x.get("key"), x.get("kind"))
     if a["type"] == "create_jira":
@@ -301,6 +304,13 @@ def apply_action(aid, decision):
                     sources.jira_edit(x["key"], x.get("summary"), x.get("add_labels") or [])
                 else:
                     sources.jira_comment(x["key"], x["text"])
+                refresh = True
+            elif a["type"] == "attach_jira":
+                from app import sources
+                _, files = sources.repo_files(x["project"], [f["path"] for f in x["files"]], commit=x["commit"])
+                # shortcut: if file 3 of 5 fails, 1-2 are already on Jira and Apply again re-sends them; fine for a handful of files
+                a["result"] = {"attached": [r for (p, d), f in zip(files, x["files"])
+                                            for r in sources.jira_attach(x["key"], f["name"], d, mimetypes.guess_type(p)[0] or "application/octet-stream")]}
                 refresh = True
             elif a["type"] == "add_reminder":
                 reminders.add(x["text"], x["at"], x.get("repeat", "none"))

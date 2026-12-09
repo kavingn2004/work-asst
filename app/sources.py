@@ -76,6 +76,34 @@ def read_file(project, path, start=1, lines=200):
             "text": _clip("\n".join(f"{start + i}: {l}" for i, l in enumerate(part)))}
 
 
+ATTACH_MAX = 10 * 1024 * 1024  # per file; Jira's own limit is higher, this keeps a slip (a build folder) out
+
+
+def repo_files(project, paths, branch="", commit=""):
+    """Files of a project's repo as bytes, for Jira attachments: at origin/<branch> (fetched now; default: the project's
+    usual branch), or at `commit` once pinned. Returns (commit, [(path, bytes)]). ValueError if a file is missing."""
+    if project not in CODE:
+        raise ValueError(f"project must be one of {list(CODE)}")
+    repo = str(CODE[project][0])
+    if not commit:
+        branch = _safe(branch or CODE[project][1], "branch")
+        if subprocess.run(["git", "-C", repo, "fetch", "-q", "origin", branch], capture_output=True, timeout=60).returncode:
+            raise ValueError(f"no branch {branch!r} on origin")
+        commit = subprocess.run(["git", "-C", repo, "rev-parse", "FETCH_HEAD"], capture_output=True, text=True, timeout=60).stdout.strip()
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise ValueError("bad commit")
+    out = []
+    for path in paths:
+        path = _safe(path, "path").lstrip("/")
+        r = subprocess.run(["git", "-C", repo, "show", f"{commit}:{path}"], capture_output=True, timeout=60)
+        if r.returncode:
+            raise ValueError(f"{path}: not in {branch or commit[:8]}")
+        if len(r.stdout) > ATTACH_MAX:
+            raise ValueError(f"{path}: over {ATTACH_MAX // 1024 // 1024} MB")
+        out.append((path, r.stdout))
+    return commit, out
+
+
 def repo_log(project, n=20, path=""):
     path = _safe(path, "path")
     out = _git(project, "log", "{ref}", f"-n{min(int(n), 100)}", "--date=short", "--format=%h %ad %an: %s", "--", path or ".")

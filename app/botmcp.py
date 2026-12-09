@@ -245,6 +245,23 @@ def t_propose_jira_comment(key, kind, text, why=""):
     return _propose("comment_jira", {"key": key, "kind": kind, "text": text.strip()}, why)
 
 
+def attach_names(paths):
+    """Jira file names: the file name, or folder_file when two picked files share a name (v1/x.svg, v2/x.svg)."""
+    base = [p.rstrip("/").rsplit("/", 1)[-1] for p in paths]
+    return ["_".join(p.rstrip("/").split("/")[-2:]) if base.count(b) > 1 else b for p, b in zip(paths, base)]
+
+
+def t_propose_attach_jira(key, project, paths, branch="", why=""):
+    """Checks the files are on the branch now and pins that commit; uploaded to Jira only when the owner presses Apply."""
+    key = sources._key(key)
+    if not paths or len(paths) > 20:
+        raise ValueError("paths: 1 to 20 files")
+    commit, files = sources.repo_files(project, paths, branch)
+    return _propose("attach_jira", {"key": key, "project": project, "branch": branch or sources.CODE[project][1], "commit": commit,
+                                    "files": [{"path": p, "name": n, "kb": round(len(d) / 1024)}
+                                              for (p, d), n in zip(files, attach_names([p for p, _ in files]))]}, why)
+
+
 def t_propose_mark_done(id, why=""):
     return _propose("mark_done", {"id": _find_item(loops.load(), id)}, why)
 
@@ -309,6 +326,8 @@ TOOLS = {
                          {"key": S, "project": {"type": "string", "enum": list(PROJECT_TAGS)}, "type": {"type": "string", "enum": list(TASK_TYPES)}, "why": S}, ["key"]),
     "propose_jira_comment": (t_propose_jira_comment, "Queue one of the three required Jira comments (any order; for non-CRM, non-Physical tasks): kind 'repo' = 'Repo & Brach: <repo> / <branch>'; 'done' = 'What have done:' and the work; 'git' = git detail lines 'branch: <url>', 'commit: <url>', 'PR: <url>', 'PR merged: <yes/no>'. Not needed for Physical tasks. Posted only on Apply.",
                              {"key": S, "kind": {"type": "string", "enum": list(COMMENT_KINDS)}, "text": S, "why": S}, ["key", "kind", "text"]),
+    "propose_attach_jira": (t_propose_attach_jira, "Queue attaching files from a project's repo to a Jira task. paths: files in the repo (e.g. docs/cooler/v1/x.svg). branch: the branch they are on (default: the project's usual branch). Check jira_issue first so files already attached are not added twice. Uploaded only when the owner presses Apply.",
+                            {"key": S, "project": S, "paths": {"type": "array", "items": S}, "branch": S, "why": S}, ["key", "project", "paths"]),
     "propose_mark_done": (t_propose_mark_done, "Queue marking a loop or watch Done in work asst (not on the dashboard).", {"id": S, "why": S}, ["id"]),
     "propose_update_project": (t_propose_update_project, "Queue new summary text for a project. fields: any of about, done, working, todo, blockers.",
                                {"name": S, "fields": O, "why": S}, ["name", "fields"]),

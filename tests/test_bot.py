@@ -239,3 +239,36 @@ def test_rename_chat():
     for bad in (("c1", ""), ("c1", "x" * 121), ("nope", "x")):
         with pytest.raises(ValueError):
             bot.rename_chat(*bad)
+
+
+def test_attach_repo_files_to_jira(tmp_path, monkeypatch):
+    """Files are read from a branch at propose time, pinned to that commit, and uploaded only on Apply."""
+    import subprocess
+    from app import sources
+    g = lambda *a, cwd: subprocess.run(["git", *a], cwd=cwd, check=True, capture_output=True)
+    origin, clone = tmp_path / "origin", tmp_path / "clone"
+    origin.mkdir()
+    g("init", "-q", "-b", "develop", cwd=origin)
+    (origin / "v1").mkdir(); (origin / "v2").mkdir()
+    (origin / "v1/d.svg").write_text("<svg>1</svg>"); (origin / "v2/d.svg").write_text("<svg>2</svg>")
+    (origin / "plan.pdf").write_bytes(b"%PDF\x00\xff")
+    g("add", ".", cwd=origin); g("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x", cwd=origin)
+    g("branch", "feature_cooler", cwd=origin)
+    g("clone", "-q", str(origin), str(clone), cwd=tmp_path)
+    monkeypatch.setitem(sources.CODE, "VFARM EDGE", (clone, "develop"))
+    botmcp.SID = "s9"
+    with pytest.raises(ValueError, match="not in"):
+        botmcp.t_propose_attach_jira("BHA-480", "VFARM EDGE", ["missing.svg"], "feature_cooler")
+    with pytest.raises(ValueError, match="no branch"):
+        botmcp.t_propose_attach_jira("BHA-480", "VFARM EDGE", ["plan.pdf"], "nope")
+    aid = botmcp.t_propose_attach_jira("bha-480", "VFARM EDGE", ["v1/d.svg", "v2/d.svg", "plan.pdf"], "feature_cooler")["proposed"]
+    x = db.get_doc("action", aid)[0]["args"]
+    assert x["key"] == "BHA-480" and [f["name"] for f in x["files"]] == ["v1_d.svg", "v2_d.svg", "plan.pdf"]
+    sent = []
+    monkeypatch.setattr(sources, "jira_attach", lambda key, name, data, mime: sent.append((key, name, data, mime)) or [{"file": name, "kb": 0}])
+    real_run = subprocess.run
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **k: None if "app.jira" in cmd else real_run(cmd, **k))  # no Jira refresh
+    bot.apply_action(aid, "apply")
+    assert sent == [("BHA-480", "v1_d.svg", b"<svg>1</svg>", "image/svg+xml"), ("BHA-480", "v2_d.svg", b"<svg>2</svg>", "image/svg+xml"),
+                    ("BHA-480", "plan.pdf", b"%PDF\x00\xff", "application/pdf")]
+    assert db.get_doc("action", aid)[0]["result"]["attached"][2] == {"file": "plan.pdf", "kb": 0}
