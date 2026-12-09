@@ -21,20 +21,38 @@ async function sendMsg(id: string | null, text: string, files: UploadedFile[] = 
   return (await r.json()).id;
 }
 
-// Bold, inline code and bullet lines: enough for the bot's answers, no library.
+// Bold, inline code, bullet lines and | tables |: enough for the bot's answers, no library.
 function Rich({ text }: { text: string }) {
   const inline = (s: string): ReactNode[] => s.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((p, i) =>
     p.startsWith("**") ? <b key={i}>{p.slice(2, -2)}</b> : p.startsWith("`") ? <code key={i}>{p.slice(1, -1)}</code>
       : <span key={i}>{p}</span>);
+  const cells = (line: string) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
   // Every element gets a key unique in its list (l<line> for a list, h/p<line> for lines); clashing keys made React
   // copy rows on each 1.5 s refresh, so answers showed the same line many times.
   const out: ReactNode[] = [];
   let list: ReactNode[] = [];
-  let listAt = 0;
-  const flush = () => { if (list.length) { out.push(<ul key={`l${listAt}`}>{list}</ul>); list = []; } };
+  let rows: string[][] = [];
+  let listAt = 0, tableAt = 0;
+  const flush = () => {
+    if (list.length) { out.push(<ul key={`l${listAt}`}>{list}</ul>); list = []; }
+    if (rows.length) {
+      const [head, ...body] = rows;
+      out.push(<div className="rich-table" key={`t${tableAt}`}><table>
+        <thead><tr>{head.map((c, j) => <th key={j}>{inline(c)}</th>)}</tr></thead>
+        <tbody>{body.map((r, k) => <tr key={k}>{r.map((c, j) => <td key={j}>{inline(c)}</td>)}</tr>)}</tbody>
+      </table></div>);
+      rows = [];
+    }
+  };
   text.split("\n").forEach((line, i) => {
+    if (/^\s*\|.*\|\s*$/.test(line)) {
+      if (list.length) flush();
+      if (!rows.length) tableAt = i;
+      if (!/^[\s|:-]+$/.test(line)) rows.push(cells(line));  // skip the |---|---| line under the header
+      return;
+    }
     const m = /^\s*[-*•]\s+(.*)/.exec(line);
-    if (m) { if (!list.length) listAt = i; list.push(<li key={`i${i}`}>{inline(m[1])}</li>); return; }
+    if (m) { if (rows.length) flush(); if (!list.length) listAt = i; list.push(<li key={`i${i}`}>{inline(m[1])}</li>); return; }
     flush();
     const h = /^#{1,4}\s+(.*)/.exec(line);
     if (h) out.push(<h4 key={`h${i}`}>{inline(h[1])}</h4>);
