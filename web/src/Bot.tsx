@@ -190,13 +190,33 @@ export default function Bot() {
     if (id === cid) loadChat(id);
   };
 
+  const composer = (
+    <div className="composer-wrap">
+      {picked.length > 0 && <div className="picked">{picked.map((f, i) => (
+        <span key={i} className="filechip">{f.name} <small>{Math.max(1, Math.round(f.size / 1024))} KB</small>
+          <button type="button" aria-label={`Remove ${f.name}`} onClick={() => setPicked(picked.filter((_, j) => j !== i))}>×</button></span>
+      ))}</div>}
+      <form className="composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
+        <input ref={fileInput} type="file" multiple hidden accept="image/*,.pdf,.txt,.md,.csv,.json,.log,.py,.ts,.tsx,.js"
+          onChange={(e) => { setPicked([...picked, ...Array.from(e.target.files ?? [])]); e.target.value = ""; }} />
+        <button type="button" className="round ghost" title="Attach files for WA Bot to read" aria-label="Attach files"
+          onClick={() => fileInput.current?.click()} disabled={chat?.running}><Icon name="clip" size={18} /></button>
+        <textarea ref={box} value={text} onChange={(e) => setText(e.target.value)} aria-label="Message WA Bot"
+          rows={Math.min(8, Math.max(1, text.split("\n").length))} placeholder="Ask WA Bot anything"
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} disabled={chat?.running} />
+        {chat?.running
+          ? <button type="button" className="round send" title="Stop (Esc)" aria-label="Stop answer" onClick={stop}><Icon name="stop" size={14} /></button>
+          : <button className="round send" title="Send (Enter)" aria-label="Send" disabled={!text.trim() && !picked.length}><Icon name="up" size={18} /></button>}
+      </form>
+      <small className="composer-note">WA Bot only proposes changes. Nothing changes until you press Apply.</small>
+    </div>
+  );
+
   return (
     <div className="page bot">
-      <div className="head"><div><span className="eyebrow">Claude CLI · your login</span><h1>WA Bot</h1>
-        <p className="sub">Ask about your loops, watches, Jira tasks, projects and drafts. Changes are only proposed: you press Apply.</p></div>
-        <button className="btn" onClick={() => setCid(null)}><Icon name="plus" size={14} /> New chat</button></div>
       <div className="bot-grid">
-        <aside className="panel chats">
+        <aside className="chats">
+          <button className="newchat" onClick={() => setCid(null)}><Icon name="edit" size={15} /> New chat</button>
           <h3>Chats</h3>
           {!rows.length && <p className="none">No chats yet.</p>}
           {rows.map((r) => (
@@ -211,12 +231,18 @@ export default function Bot() {
             </div>
           ))}
         </aside>
-        <section className="panel convo">
-          <div className="msgs">
-            {!chat && (
-              <div className="ideas"><b>Try:</b>{IDEAS.map((i) => <button key={i} className="chip" onClick={() => send(i)}>{i}</button>)}</div>
-            )}
-            {chat?.messages.map((m, i) => (
+        <section className={`convo${chat ? "" : " empty"}`}>
+          {!chat ? (
+            <div className="hello">
+              <h1>What can I help with?</h1>
+              <p className="sub">Ask about your loops, watches, Jira tasks, projects and drafts.</p>
+              {err && <div className="banner">{err}</div>}
+              {composer}
+              <div className="ideas">{IDEAS.map((i) => <button key={i} className="chip" onClick={() => send(i)}>{i}</button>)}</div>
+            </div>
+          ) : <>
+          <div className="msgs"><div className="col">
+            {chat.messages.map((m, i) => (
               <div key={i} className={`msg-wrap ${m.role}`}>
               <div className={`msg ${m.role}${m.error ? " err" : ""}${m.stopped ? " stopped" : ""}`}>
                 {m.role === "bot" && m.steps && m.steps.length > 0 && (
@@ -238,23 +264,12 @@ export default function Bot() {
                 </div>}
               </div>
             ))}
-            {chat?.running && <Thinking steps={chat.live_steps} started={chat.started} />}
+            {chat.running && <Thinking steps={chat.live_steps} started={chat.started} />}
             <div ref={end} />
-          </div>
+          </div></div>
           {err && <div className="banner">{err}</div>}
-          {picked.length > 0 && <div className="picked">{picked.map((f, i) => (
-            <span key={i} className="filechip">{f.name} <small>{Math.max(1, Math.round(f.size / 1024))} KB</small>
-              <button type="button" aria-label={`Remove ${f.name}`} onClick={() => setPicked(picked.filter((_, j) => j !== i))}>×</button></span>
-          ))}</div>}
-          <form className="composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
-            <input ref={fileInput} type="file" multiple hidden accept="image/*,.pdf,.txt,.md,.csv,.json,.log,.py,.ts,.tsx,.js"
-              onChange={(e) => { setPicked([...picked, ...Array.from(e.target.files ?? [])]); e.target.value = ""; }} />
-            <button type="button" className="btn clip" title="Attach files for WA Bot to read" aria-label="Attach files"
-              onClick={() => fileInput.current?.click()} disabled={chat?.running}>📎</button>
-            <textarea ref={box} value={text} onChange={(e) => setText(e.target.value)} rows={2} placeholder="Ask WA Bot…  (Enter to send, Shift+Enter for a new line)"
-              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} disabled={chat?.running} />
-            <button className="btn primary" disabled={(!text.trim() && !picked.length) || chat?.running}>Send</button>
-          </form>
+          {composer}
+          </>}
         </section>
       </div>
     </div>
