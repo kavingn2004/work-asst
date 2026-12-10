@@ -22,7 +22,7 @@ export const isWeekday = (d = new Date()) => d.getDay() >= 1 && d.getDay() <= 5;
 const hm = (d: Date) => d.toTimeString().slice(0, 5);
 const localIso = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
 
-function store(key: string, value?: string): string | null {
+export function store(key: string, value?: string): string | null {
   try { if (value === undefined) return localStorage.getItem(key); localStorage.setItem(key, value); } catch { /* blocked storage */ }
   return null;
 }

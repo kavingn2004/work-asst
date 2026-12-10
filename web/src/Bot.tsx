@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import { errText, post, upload, type UploadedFile } from "./api";
+import { store } from "./Bell";
 import { Icon } from "./icons";
 
 interface Msg { role: "user" | "bot"; text: string; at: string; steps?: string[]; actions?: string[]; error?: boolean; stopped?: boolean; files?: UploadedFile[] }
@@ -139,6 +140,19 @@ export default function Bot() {
   const [copied, setCopied] = useState<number | null>(null);
   const [naming, setNaming] = useState<{ id: string; title: string } | null>(null);  // chat being renamed
   const end = useRef<HTMLDivElement>(null);
+  // chat list: width set by dragging its edge (or arrow keys on it), and hidden/shown with the list button; both remembered
+  const [listW, setListW] = useState(() => Math.min(480, Math.max(160, Number(store("wa.chatsW")) || 230)));
+  const [listOn, setListOn] = useState(() => store("wa.chatsOn") !== "0");
+  useEffect(() => { store("wa.chatsW", String(listW)); }, [listW]);
+  useEffect(() => { store("wa.chatsOn", listOn ? "1" : "0"); }, [listOn]);
+  const fit = (w: number) => setListW(Math.min(480, Math.max(160, w)));
+  const drag = (e: RPointerEvent) => {
+    e.preventDefault();
+    const x0 = e.clientX, w0 = listW;
+    const move = (ev: PointerEvent) => fit(w0 + ev.clientX - x0);
+    const up = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); document.body.classList.remove("resizing"); };
+    addEventListener("pointermove", move); addEventListener("pointerup", up); document.body.classList.add("resizing");
+  };
 
   const loadRows = () => fetch("/api/bot").then((r) => r.json()).then(setRows).catch(() => {});
   const loadChat = (id: string) => fetch(`/api/bot/${id}`).then((r) => (r.ok ? r.json() : null)).then((c) => setChat(c)).catch(() => {});
@@ -214,8 +228,8 @@ export default function Bot() {
 
   return (
     <div className="page bot">
-      <div className="bot-grid">
-        <aside className="chats">
+      <div className={`bot-grid${listOn ? "" : " no-list"}`} style={listOn ? { gridTemplateColumns: `${listW}px 10px minmax(0, 1fr)` } : undefined}>
+        {listOn && <aside className="chats">
           <button className="newchat" onClick={() => setCid(null)}><Icon name="edit" size={15} /> New chat</button>
           <h3>Chats</h3>
           {!rows.length && <p className="none">No chats yet.</p>}
@@ -230,8 +244,17 @@ export default function Bot() {
               <button className="x" title="Delete chat" aria-label="Delete chat" onClick={() => remove(r.id)}>×</button>
             </div>
           ))}
-        </aside>
+        </aside>}
+        {listOn && <div className="list-edge" role="separator" aria-orientation="vertical" aria-label="Chat list width" tabIndex={0}
+          aria-valuenow={listW} aria-valuemin={160} aria-valuemax={480} title="Drag to resize · double-click to reset"
+          onPointerDown={drag} onDoubleClick={() => setListW(230)}
+          onKeyDown={(e) => { if (e.key === "ArrowLeft") fit(listW - 16); if (e.key === "ArrowRight") fit(listW + 16); }} />}
         <section className={`convo${chat ? "" : " empty"}`}>
+          <div className="convo-bar">
+            <button type="button" className="round ghost" onClick={() => setListOn(!listOn)} aria-expanded={listOn}
+              title={listOn ? "Hide chat list" : "Show chat list"} aria-label={listOn ? "Hide chat list" : "Show chat list"}><Icon name="menu" size={18} /></button>
+            {!listOn && <button type="button" className="round ghost" onClick={() => setCid(null)} title="New chat" aria-label="New chat"><Icon name="edit" size={16} /></button>}
+          </div>
           {!chat ? (
             <div className="hello">
               <h1>What can I help with?</h1>
