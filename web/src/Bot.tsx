@@ -213,14 +213,14 @@ export default function Bot() {
       <form className="composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
         <input ref={fileInput} type="file" multiple hidden accept="image/*,.pdf,.txt,.md,.csv,.json,.log,.py,.ts,.tsx,.js"
           onChange={(e) => { setPicked([...picked, ...Array.from(e.target.files ?? [])]); e.target.value = ""; }} />
-        <button type="button" className="round ghost" title="Attach files for WA Bot to read" aria-label="Attach files"
+        <button type="button" className="ibtn ghost" title="Attach files for WA Bot to read" aria-label="Attach files"
           onClick={() => fileInput.current?.click()} disabled={chat?.running}><Icon name="clip" size={18} /></button>
         <textarea ref={box} value={text} onChange={(e) => setText(e.target.value)} aria-label="Message WA Bot"
           rows={Math.min(8, Math.max(1, text.split("\n").length))} placeholder="Ask WA Bot anything"
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} disabled={chat?.running} />
         {chat?.running
-          ? <button type="button" className="round send" title="Stop (Esc)" aria-label="Stop answer" onClick={stop}><Icon name="stop" size={14} /></button>
-          : <button className="round send" title="Send (Enter)" aria-label="Send" disabled={!text.trim() && !picked.length}><Icon name="up" size={18} /></button>}
+          ? <button type="button" className="ibtn send" title="Stop (Esc)" aria-label="Stop answer" onClick={stop}><Icon name="stop" size={14} /></button>
+          : <button className="ibtn send" title="Send (Enter)" aria-label="Send" disabled={!text.trim() && !picked.length}><Icon name="up" size={18} /></button>}
       </form>
       <small className="composer-note">WA Bot only proposes changes. Nothing changes until you press Apply.</small>
     </div>
@@ -251,12 +251,12 @@ export default function Bot() {
           onKeyDown={(e) => { if (e.key === "ArrowLeft") fit(listW - 16); if (e.key === "ArrowRight") fit(listW + 16); }} />}
         <section className={`convo${chat ? "" : " empty"}`}>
           <div className="convo-bar">
-            <button type="button" className="round ghost" onClick={() => setListOn(!listOn)} aria-expanded={listOn}
+            <button type="button" className="ibtn ghost" onClick={() => setListOn(!listOn)} aria-expanded={listOn}
               title={listOn ? "Hide chat list" : "Show chat list"} aria-label={listOn ? "Hide chat list" : "Show chat list"}><Icon name="menu" size={18} /></button>
-            {!listOn && <button type="button" className="round ghost" onClick={() => setCid(null)} title="New chat" aria-label="New chat"><Icon name="edit" size={16} /></button>}
+            {!listOn && <button type="button" className="ibtn ghost" onClick={() => setCid(null)} title="New chat" aria-label="New chat"><Icon name="edit" size={16} /></button>}
           </div>
           {!chat ? (
-            <div className="hello">
+            <div className="bot-hello">
               <h1>What can I help with?</h1>
               <p className="sub">Ask about your loops, watches, Jira tasks, projects and drafts.</p>
               {err && <div className="banner">{err}</div>}

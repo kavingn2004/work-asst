@@ -342,11 +342,11 @@ body.resizing { cursor: col-resize; user-select: none; }
 .convo { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .convo.empty { justify-content: center; }
 .msgs { flex: 1; min-height: 0; overflow: auto; }
-.col, .composer-wrap, .hello { width: 100%; max-width: 760px; margin: 0 auto; }
+.col, .composer-wrap, .bot-hello { width: 100%; max-width: 760px; margin: 0 auto; }
 .col { display: flex; flex-direction: column; gap: 22px; padding: 48px 16px 24px; }  /* top room for the list button */
-.hello { text-align: center; padding: 0 16px 8vh; }
-.hello h1 { font-size: 28px; font-weight: 600; margin-bottom: 4px; } .hello .sub { color: var(--mut); margin-bottom: 22px; }
-.hello .composer-note { display: none; }
+.bot-hello { text-align: center; padding: 0 16px 8vh; }
+.bot-hello h1 { font-size: 28px; font-weight: 600; margin-bottom: 4px; } .bot-hello .sub { color: var(--mut); margin-bottom: 22px; }
+.bot-hello .composer-note { display: none; }
 .msg { max-width: 100%; overflow-wrap: anywhere; line-height: 1.6; font-size: 14.5px; }
 .msg p { margin: 0 0 6px; } .msg p:last-child { margin: 0; }
 .msg.user { background: var(--panel2); border: 1px solid var(--bd); padding: 9px 16px; border-radius: 20px; white-space: pre-wrap; }
@@ -367,10 +367,10 @@ body.resizing { cursor: col-resize; user-select: none; }
 .composer:focus-within { border-color: color-mix(in srgb, var(--acc) 55%, var(--bd)); }
 .composer textarea { flex: 1; min-width: 0; font: inherit; font-size: 15px; line-height: 1.5; resize: none; border: 0; outline: none; background: none;
   color: var(--fg); padding: 7px 4px; max-height: 40vh; }
-.round { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; border: 0; cursor: pointer; }
-.round.ghost { background: none; color: var(--mut); } .round.ghost:hover { background: var(--nav-on); color: var(--fg); }
-.round.send { background: var(--fg); color: var(--bg); } .round.send:disabled { opacity: .25; cursor: default; }
-.round:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+.ibtn { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; border: 0; cursor: pointer; }
+.ibtn.ghost { background: none; color: var(--mut); } .ibtn.ghost:hover { background: var(--nav-on); color: var(--fg); }
+.ibtn.send { background: var(--fg); color: var(--bg); } .ibtn.send:disabled { opacity: .25; cursor: default; }
+.ibtn:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 .composer-note { display: block; text-align: center; color: var(--mut); font-size: 11.5px; margin-top: 6px; }
 .act { margin-top: 10px; border: 1px solid var(--bd); border-left: 4px solid var(--blue); border-radius: 10px; background: var(--panel); padding: 10px 12px; }
 .act.applied { border-left-color: var(--green); } .act.discarded { border-left-color: var(--grey); opacity: .75; }
