@@ -289,3 +289,41 @@ def test_bot_adds_and_edits_notes_only_on_apply():
     assert botmcp.t_get_note(nid)["text"] == "new text" and botmcp.t_get_note(nid)["title"] == "BHA-562 - About and How to do"
     with pytest.raises(ValueError):
         botmcp.t_propose_edit_note("nope", "x")
+
+
+def test_git_reads_any_branch_and_changes_only_on_apply(tmp_path, monkeypatch):
+    """git_read refuses writes; propose_git runs nothing until Apply, then runs in a throwaway worktree and pushes."""
+    import subprocess
+    from app import sources
+    g = lambda *a, cwd: subprocess.run(["git", *a], cwd=cwd, check=True, capture_output=True)
+    origin, clone = tmp_path / "origin.git", tmp_path / "clone"
+    seed = tmp_path / "seed"; seed.mkdir()
+    g("init", "-q", "-b", "develop", cwd=seed); (seed / "a.txt").write_text("1")
+    g("add", ".", cwd=seed); g("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "first", cwd=seed)
+    g("clone", "-q", "--bare", str(seed), str(origin), cwd=tmp_path); g("clone", "-q", str(origin), str(clone), cwd=tmp_path)
+    g("config", "user.name", "t", cwd=clone); g("config", "user.email", "t@t", cwd=clone)
+    monkeypatch.setitem(sources.CODE, "VFARM EDGE", (clone, "develop"))
+    assert "first" in sources.git_read("VFARM EDGE", ["log", "--oneline", "origin/develop"])["out"]
+    for bad in (["push", "origin", "x"], ["log", "--output=/tmp/x"], ["grep", "-O", "x"]):
+        with pytest.raises(ValueError):
+            sources.git_read("VFARM EDGE", bad)
+    with pytest.raises(ValueError):
+        sources.gh_read("VFARM EDGE", ["pr", "merge", "1"])
+    with pytest.raises(ValueError):
+        sources.gh_read("VFARM EDGE", ["api", "-X", "POST", "repos/{repo}/pulls"])
+    with pytest.raises(ValueError):
+        botmcp.t_propose_git("VFARM EDGE", ["rm -rf /"])
+    botmcp.SID = "s11"
+    aid = botmcp.t_propose_git("VFARM EDGE", ["git switch -c docs/x", "git commit -q --allow-empty -m 'report'",
+                                              "git push -q -u origin docs/x"])["proposed"]
+    assert "docs/x" not in sources.git_read("VFARM EDGE", ["for-each-ref", "refs/remotes"])["out"]  # nothing yet
+    bot.apply_action(aid, "apply")
+    r = db.get_doc("action", aid)[0]["result"]
+    assert r["ok"] and [s["exit"] for s in r["steps"]] == [0, 0, 0]
+    assert "report" in sources.git_read("VFARM EDGE", ["log", "-1", "--format=%s", "origin/docs/x"])["out"]
+    assert sources.git_read("VFARM EDGE", ["status", "--short"])["out"] == ""        # the clone itself is untouched
+    assert len(subprocess.run(["git", "-C", str(clone), "worktree", "list"], capture_output=True, text=True).stdout.splitlines()) == 1
+    bid = botmcp.t_propose_git("VFARM EDGE", ["git cherry-pick deadbeef", "git push origin HEAD:docs/y"])["proposed"]
+    bot.apply_action(bid, "apply")
+    r = db.get_doc("action", bid)[0]["result"]
+    assert not r["ok"] and len(r["steps"]) == 1                                      # stops at the failing step

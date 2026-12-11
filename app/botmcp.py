@@ -5,6 +5,7 @@ applies or discards on the Bot page. The chat id comes from WA_BOT_SID.
 Protocol: JSON-RPC 2.0, one JSON object per line (MCP stdio transport).
 """
 import json
+import shlex
 import os
 import re
 import sys
@@ -262,6 +263,14 @@ def t_propose_attach_jira(key, project, paths, branch="", why=""):
                                               for (p, d), n in zip(files, attach_names([p for p, _ in files]))]}, why)
 
 
+def t_propose_git(project, steps, base="", why=""):
+    """git / gh commands that change things (branch, commit, cherry-pick, push, gh pr create/merge/comment …).
+    Checked now, run only when the owner presses Apply."""
+    steps = [shlex.join(s) for s in sources.git_steps(steps)]
+    sources._repo(project)
+    return _propose("git", {"project": project, "base": base or sources.CODE[project][1], "steps": steps}, why)
+
+
 def t_list_notes():
     """Notes page (behind the note icon next to the bell): id, name, last change. Newest first."""
     return [{"id": n["id"], "title": n["title"] or (n["text"].strip().split("\n")[0][:80] or "(empty)"), "updated": n["updated"]}
@@ -335,6 +344,19 @@ TOOLS = {
                     {"project": S, "pattern": S, "path": S}, ["project", "pattern"]),
     "read_file": (sources.read_file, "Read a file from a project's code (develop branch), with line numbers. start and lines pick a part (max 600 lines).",
                   {"project": S, "path": S, "start": I, "lines": I}, ["project", "path"]),
+    "git_read": (sources.git_read, f"Any read-only git command on a project's clone, all branches fetched: {sorted(sources.GIT_READ)}. "
+                 "args without the leading 'git', e.g. ['log','--oneline','-5','origin/feature_cooler'] or ['branch'-free: 'for-each-ref','refs/remotes']. Use origin/<branch> names.",
+                 {"project": S, "args": {"type": "array", "items": S}}, ["project", "args"]),
+    "gh_read": (sources.gh_read, "Read-only GitHub CLI on the project's repo: pr/issue/run/release/workflow list|view|diff|checks, repo view, search prs|commits, "
+                "or 'api' GET (use {repo} in the path, e.g. ['api','repos/{repo}/branches']). args without the leading 'gh'.",
+                {"project": S, "args": {"type": "array", "items": S}}, ["project", "args"]),
+    "propose_git": (t_propose_git, "Queue git / gh commands that change things: create a branch, cherry-pick, commit, push, gh pr create / edit / "
+                    "comment / merge, etc. They run in order, only after the owner presses Apply, in a fresh worktree at origin/<base> "
+                    "(default develop) that is deleted after; stops at the first failing step. Each step is a full command line starting "
+                    "with git or gh, e.g. 'git switch -c docs/x', 'git cherry-pick 60f1b52', 'git push -u origin docs/x', "
+                    "'gh pr create --base develop --head docs/x --title \"…\" --body \"…\"'. No shell (no pipes, &&, files). "
+                    "Commits can only come from git commands (cherry-pick, revert, merge, commit --allow-empty), not file edits.",
+                    {"project": S, "steps": {"type": "array", "items": S}, "base": S, "why": S}, ["project", "steps"]),
     "propose_add_draft": (t_propose_add_draft, "Queue a new draft section (tab bha, jira or stacx) for the owner to apply. Title like 'BHA Evening Check-in - DD.MM.YYYY'.",
                           {"tab": S, "title": S, "body": S, "why": S}, ["tab", "title", "body"]),
     "propose_set_close_msg": (t_propose_set_close_msg, "Queue a close message for a loop or watch.", {"id": S, "text": S, "why": S}, ["id", "text"]),

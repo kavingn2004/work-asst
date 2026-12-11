@@ -7,7 +7,10 @@ import base64
 import json
 import os
 import re
+import shlex
+import shutil
 import subprocess
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -37,7 +40,8 @@ def _safe(value, what):
     return value
 
 
-def _git(project, *args, run=None, ok=(0,)):
+def _repo(project, run=None):
+    """The project's clone and usual branch, with origin/<branch> fetched at most every FETCH_EVERY seconds."""
     run = run or subprocess.run
     if project not in CODE:
         raise ValueError(f"project must be one of {list(CODE)}")
@@ -47,6 +51,12 @@ def _git(project, *args, run=None, ok=(0,)):
     head = repo / ".git" / "FETCH_HEAD"
     if not head.exists() or time.time() - head.stat().st_mtime > FETCH_EVERY:
         run(["git", "-C", str(repo), "fetch", "-q", "origin", branch], capture_output=True, timeout=60)
+    return repo, branch
+
+
+def _git(project, *args, run=None, ok=(0,)):
+    run = run or subprocess.run
+    repo, branch = _repo(project, run)
     r = run(["git", "-C", str(repo), *[a.replace("{ref}", f"origin/{branch}") for a in args]],
             capture_output=True, text=True, timeout=60)
     if r.returncode not in ok and not r.stdout:
@@ -129,6 +139,102 @@ def pr_view(project, number, run=None):
     d["reviews"] = [f"{(c.get('author') or {}).get('login')} {c.get('state')}: {c.get('body', '')[:500]}" for c in d.get("reviews", [])][-10:]
     d["body"] = _clip(d.get("body") or "", 8000)
     return d
+
+
+# ---- git / gh: any read now (git_read, gh_read); any change only on Apply (git_run, in a throwaway worktree)
+
+GIT_READ = {"log", "show", "diff", "status", "ls-tree", "ls-files", "grep", "blame", "rev-parse", "rev-list", "merge-base",
+            "cat-file", "describe", "shortlog", "for-each-ref", "ls-remote", "cherry", "range-diff", "name-rev"}
+# options that would write a file, run a program or leave the clone
+_BAD_OPT = ("--output", "-O", "--open-files-in-pager", "--ext-diff", "--exec", "-C", "--git-dir", "--work-tree", "-c")
+GH_READ = {("pr", "list"), ("pr", "view"), ("pr", "diff"), ("pr", "checks"), ("pr", "status"), ("issue", "list"),
+           ("issue", "view"), ("run", "list"), ("run", "view"), ("release", "list"), ("release", "view"),
+           ("repo", "view"), ("workflow", "list"), ("workflow", "view"), ("search", "prs"), ("search", "commits")}
+_GH_WRITE_OPT = ("-X", "--method", "-f", "-F", "--field", "--raw-field", "--input")
+
+
+def _args(args):
+    if isinstance(args, str):
+        args = shlex.split(args)
+    if not isinstance(args, list) or not args or not all(isinstance(a, str) for a in args):
+        raise ValueError("args: a list of strings (or one command line), without the leading git / gh")
+    return args
+
+
+def _opt_bad(args, bad):
+    return next((a for a in args if a.split("=", 1)[0] in bad), None)
+
+
+def git_read(project, args):
+    """Any read-only git command on the project's clone (fetched), e.g. ['log','--oneline','origin/feature_x','-5']."""
+    args = _args(args)
+    if args[0] not in GIT_READ:
+        raise ValueError(f"git_read runs only {sorted(GIT_READ)}; changes go through propose_git")
+    if b := _opt_bad(args, _BAD_OPT):
+        raise ValueError(f"option {b} is not allowed here")
+    repo, _ = _repo(project)
+    subprocess.run(["git", "-C", str(repo), "fetch", "-q", "--prune", "origin"], capture_output=True, timeout=120)
+    r = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, timeout=60)
+    return {"exit": r.returncode, "out": _clip(r.stdout), "err": r.stderr.strip()[:2000]}
+
+
+def gh_read(project, args):
+    """Read-only gh on the project's GitHub repo: pr/issue/run/release/repo/workflow list|view|diff|checks, search,
+    or `api` GET calls."""
+    args = _args(args)
+    repo = repos.REPOS.get(project)
+    if not repo:
+        raise ValueError(f"project must be one of {list(repos.REPOS)}")
+    if args[0] == "api":
+        if b := _opt_bad(args, _GH_WRITE_OPT):
+            raise ValueError(f"gh api {b} can change things; use propose_git")
+        cmd = ["gh", *[a.replace("{repo}", repo) for a in args]]
+    elif tuple(args[:2]) in GH_READ:
+        cmd = ["gh", *args] + ([] if args[0] == "search" or _opt_bad(args, ("-R", "--repo")) else ["-R", repo])
+    else:
+        raise ValueError(f"gh_read runs only {sorted(' '.join(p) for p in GH_READ)} and api GET; changes go through propose_git")
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
+    return {"exit": r.returncode, "out": _clip(r.stdout), "err": r.stderr.strip()[:2000]}
+
+
+def git_steps(steps):
+    """Checks a list of commands for git_run: each a list (or one line) starting with git or gh."""
+    if not isinstance(steps, list) or not 1 <= len(steps) <= 20:
+        raise ValueError("steps: 1 to 20 commands")
+    out = []
+    for s in steps:
+        s = _args(s)
+        if s[0] not in ("git", "gh") or len(s) < 2:
+            raise ValueError(f"each step starts with git or gh: {s}")
+        if s[0] == "git" and (b := _opt_bad(s[1:2], ("-C", "--git-dir", "--work-tree"))):
+            raise ValueError(f"{b} would leave the worktree")
+        out.append(s)
+    return out
+
+
+def git_run(project, steps, base=""):
+    """Runs the steps one by one in a new worktree of the project at origin/<base> (detached); stops at the first
+    failure. The worktree is removed after, so only what was pushed or sent to GitHub stays."""
+    steps = git_steps(steps)
+    repo, branch = _repo(project)
+    base = _safe(base or branch, "base")
+    subprocess.run(["git", "-C", str(repo), "fetch", "-q", "origin"], capture_output=True, timeout=120)
+    wt = Path(tempfile.mkdtemp(prefix="wa-git-"))
+    done = []
+    try:
+        r = subprocess.run(["git", "-C", str(repo), "worktree", "add", "-q", "--detach", str(wt), f"origin/{base}"],
+                           capture_output=True, text=True, timeout=120)
+        if r.returncode:
+            raise ValueError((r.stderr or "worktree failed").strip()[:300])
+        for s in steps:
+            r = subprocess.run(s, cwd=wt, capture_output=True, text=True, timeout=300)
+            done.append({"cmd": shlex.join(s), "exit": r.returncode, "out": (r.stdout + r.stderr).strip()[-3000:]})
+            if r.returncode:
+                break
+    finally:
+        subprocess.run(["git", "-C", str(repo), "worktree", "remove", "--force", str(wt)], capture_output=True, timeout=60)
+        shutil.rmtree(wt, ignore_errors=True)
+    return {"steps": done, "ok": bool(done) and done[-1]["exit"] == 0 and len(done) == len(steps)}
 
 
 # ---- Jira

@@ -50,7 +50,10 @@ Rules:
   apply to them. list_jira shows which are there (steps). Propose missing ones with propose_jira_comment;
   when all three are there the task is ready to move.
 - Creating a Jira task (propose_create_jira, for Kavin or a teammate), moving one (propose_move_jira) and attaching repo
-  files to one (propose_attach_jira, any branch) are the only changes that reach outside work asst, and only after Kavin presses Apply. Read anyone's tasks with jira_search. Nothing is ever sent to Slack or the dashboard. Check jira_transitions first when unsure of the status name.
+  files to one (propose_attach_jira, any branch) and git / gh changes (propose_git: branches, commits, push, PRs) are the
+  only changes that reach outside work asst, and only after Kavin presses Apply. Read any git or GitHub state with
+  git_read and gh_read (all branches, any PR, CI runs); when a PR or branch is missing, propose_git it instead of
+  telling Kavin to run commands. Read anyone's tasks with jira_search. Nothing is ever sent to Slack or the dashboard. Check jira_transitions first when unsure of the status name.
 - Drafts follow Kavin's formats (check-ins, close messages) from his instructions. Simple English, short sentences.
 - Files Kavin attaches are listed in his message; open them with the Read tool (images, PDFs, text). You cannot read
   any other file.
@@ -245,6 +248,8 @@ def target(a):
         return ("note", (x.get("title") or "").strip().lower()[:60])
     if a["type"] == "edit_note":
         return ("note", x.get("id"))
+    if a["type"] == "git":
+        return ("git", x.get("project"), "\n".join(x.get("steps", [])))
     if a["type"] == "add_reminder":
         return ("reminder", (x.get("text") or "").strip()[:60])
     return (a["type"], a["id"])
@@ -317,6 +322,10 @@ def apply_action(aid, decision):
                 a["result"] = {"attached": [r for (p, d), f in zip(files, x["files"])
                                             for r in sources.jira_attach(x["key"], f["name"], d, mimetypes.guess_type(p)[0] or "application/octet-stream")]}
                 refresh = True
+            elif a["type"] == "git":
+                from app import sources
+                # result.ok false = stopped at a failing step; the steps before it (a push, a PR) have already happened
+                a["result"] = sources.git_run(x["project"], x["steps"], x.get("base", ""))
             elif a["type"] in ("add_note", "edit_note"):
                 a["result"] = {"note": notes.save(x["text"], x.get("id", ""), x["title"])["id"]}
             elif a["type"] == "add_reminder":

@@ -5,12 +5,13 @@ import { Icon } from "./icons";
 
 interface Msg { role: "user" | "bot"; text: string; at: string; steps?: string[]; actions?: string[]; error?: boolean; stopped?: boolean; files?: UploadedFile[] }
 interface Action { id: string; type: string; args: Record<string, any>; why: string; status: "pending" | "applied" | "discarded" | "superseded";
-  result?: { key?: string; moved_to?: string; move_error?: string; attached?: { file: string; kb: number }[]; note?: string } }
+  result?: { key?: string; moved_to?: string; move_error?: string; attached?: { file: string; kb: number }[]; note?: string;
+    ok?: boolean; steps?: { cmd: string; exit: number; out: string }[] } }
 interface Chat { id: string; title: string; updated: string; messages: Msg[]; actions: Record<string, Action>; running: boolean; live_steps: string[]; started: number | null }
 interface ChatRow { id: string; title: string; updated: string }
 
 const LABEL: Record<string, string> = {
-  add_draft: "Add draft", edit_loop: "Edit loop", move_jira: "Move Jira task", create_jira: "Create Jira task", edit_jira: "Tag Jira task", comment_jira: "Add Jira comment", attach_jira: "Attach files to Jira", add_note: "Add note", edit_note: "Change note", add_reminder: "Add reminder", set_close_msg: "Set close msg", set_due: "Set due date", mark_done: "Mark Done", update_project: "Update project summary",
+  add_draft: "Add draft", edit_loop: "Edit loop", move_jira: "Move Jira task", create_jira: "Create Jira task", edit_jira: "Tag Jira task", comment_jira: "Add Jira comment", attach_jira: "Attach files to Jira", git: "Run git / gh", add_note: "Add note", edit_note: "Change note", add_reminder: "Add reminder", set_close_msg: "Set close msg", set_due: "Set due date", mark_done: "Mark Done", update_project: "Update project summary",
 };
 const IDEAS = ["What's overdue today and what do I need to close it?", "Write my BHA evening check-in for today",
   "What is blocking VFARM EDGE?", "Draft a close msg for 6K79"];
@@ -106,6 +107,7 @@ function ActionCard({ a, done }: { a: Action; done: () => void }) {
     : a.type === "edit_jira" ? `${x.key}\nFrom: ${x.from}\nTo:   ${x.summary}\nAdd label: ${(x.add_labels ?? []).join(", ")}\n\nThis changes the task in Jira when you press Apply.`
     : a.type === "comment_jira" ? `${x.key} · ${({ repo: "1. Repo & branch", done: "2. What have done", git: "3. Git detail" } as Record<string, string>)[x.kind] ?? x.kind}\n\n${x.text}\n\nThis posts the comment in Jira when you press Apply.`
     : a.type === "attach_jira" ? `${x.key} · from ${x.project} / ${x.branch} @ ${x.commit.slice(0, 8)}\n\n${x.files.map((f: { path: string; name: string; kb: number }) => `${f.name} (${f.kb} KB)  ← ${f.path}`).join("\n")}\n\nThis uploads the files to the Jira task when you press Apply.`
+    : a.type === "git" ? `${x.project} · in a fresh worktree at origin/${x.base}\n\n${x.steps.map((s: string) => `$ ${s}`).join("\n")}\n\nThis runs the commands (push, PRs on GitHub) when you press Apply.`
     : a.type === "add_note" ? `Notes · ${x.title}\n\n${x.text}`
     : a.type === "edit_note" ? `Notes · ${x.from_title !== x.title ? `${x.from_title || "(no name)"} → ` : ""}${x.title}\n\n${x.text}\n\nThis replaces the whole note when you press Apply.`
     : a.type === "add_reminder" ? `🔔 ${x.text}\n${x.at.replace("T", " ")}${x.repeat === "weekdays" ? " · every weekday" : ""}`
@@ -119,6 +121,8 @@ function ActionCard({ a, done }: { a: Action; done: () => void }) {
       <pre>{preview}</pre>
       {a.result?.key && <small className="act-ok">Created <b>{a.result.key}</b>{a.result.moved_to ? ` · moved to ${a.result.moved_to}` : ""}{a.result.move_error ? ` · move failed: ${a.result.move_error}` : ""}</small>}
       {a.result?.note && <small className="act-ok"><a href={`/notes?n=${a.result.note}`}>Open in Notes</a></small>}
+      {a.result?.steps && <pre className={`act-git ${a.result.ok ? "" : "bad"}`}>{a.result.ok ? "All steps done" : "Stopped at a failing step; the steps before it have run"}{"\n"}
+        {a.result.steps.map((s) => `\n$ ${s.cmd}  → ${s.exit ? `failed (${s.exit})` : "ok"}${s.out ? `\n${s.out}` : ""}`).join("\n")}</pre>}
       {a.result?.attached && <small className="act-ok">Attached {a.result.attached.length} file{a.result.attached.length === 1 ? "" : "s"}</small>}
       {fail && <small className="act-fail">{fail}</small>}
       {a.status === "pending" && (
