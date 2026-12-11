@@ -17,8 +17,10 @@ const saved = (): Box => {
 export default function FloatChat() {
   const [cid, setCid] = useState(() => store("wa.float") || "");
   const [box, setBox] = useState(saved);
+  const [hid, setHid] = useState(() => store("wa.floatHid") === "1");
+  const hide = (v: boolean) => { store("wa.floatHid", v ? "1" : ""); setHid(v); };
   useEffect(() => {
-    const on = () => { setCid(store("wa.float") || ""); setBox(saved()); };
+    const on = () => { setCid(store("wa.float") || ""); setBox(saved()); hide(false); };
     const keep = () => setBox((b) => fit(b));
     addEventListener("wa:float", on); addEventListener("resize", keep);
     return () => { removeEventListener("wa:float", on); removeEventListener("resize", keep); };
@@ -46,11 +48,15 @@ export default function FloatChat() {
   };
   const close = () => { store("wa.float", ""); setCid(""); };
 
-  return (
-    <div className="float-chat" role="dialog" aria-label="Floating WA Bot chat" style={{ left: box.x, top: box.y, width: box.w, height: box.h }}>
+  // hidden = display:none, so the chat (and an answer still coming) keeps running behind the logo
+  return (<>
+    {hid && <button className="float-logo" onClick={() => hide(false)} title="Show WA Bot chat" aria-label="Show floating WA Bot chat">
+      <img src="/favicon.svg" alt="" /></button>}
+    <div className="float-chat" role="dialog" aria-label="Floating WA Bot chat" hidden={hid} style={{ left: box.x, top: box.y, width: box.w, height: box.h }}>
       <div className="float-bar" onPointerDown={drag("move")} tabIndex={0} aria-label="Move window (arrow keys)" onKeyDown={(e) => nudge(e, "move")}>
         <b>WA Bot</b>
         <span className="spacer" />
+        <button className="iconbtn" onClick={() => hide(true)} title="Hide to logo" aria-label="Hide floating chat">–</button>
         <a className="iconbtn" href={`/bot?c=${cid}`} title="Open on the Bot page" aria-label="Open on the Bot page"><Icon name="external" size={14} /></a>
         <button className="iconbtn" onClick={close} title="Close" aria-label="Close floating chat">×</button>
       </div>
@@ -58,5 +64,5 @@ export default function FloatChat() {
       <div className="float-size" onPointerDown={drag("size")} tabIndex={0} role="separator" aria-label="Resize window (arrow keys)"
         onKeyDown={(e) => nudge(e, "size")} />
     </div>
-  );
+  </>);
 }
