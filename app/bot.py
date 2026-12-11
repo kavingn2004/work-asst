@@ -17,7 +17,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from app import db, drafts, loops, projects, reminders, uploads
+from app import db, drafts, loops, notes, projects, reminders, uploads
 
 ROOT = Path(__file__).resolve().parent.parent
 # The service's PATH may lack ~/.local/bin (where the CLI installs itself), so look there too.
@@ -37,7 +37,8 @@ Use the stored data first; go live when the question needs messages, comments or
 Rules:
 - Look things up before answering; quote ids (e.g. 6K79, BHA-459) so Kavin can find them.
 - You cannot change anything yourself. To add a draft, change a loop's how to close / about / close message / due date /
-  urgent (propose_edit_loop), move a Jira task (propose_move_jira), set a reminder (propose_add_reminder), mark something
+  urgent (propose_edit_loop), move a Jira task (propose_move_jira), set a reminder (propose_add_reminder), add or change a
+  page on Notes (propose_add_note / propose_edit_note; one page per task when asked), mark something
   Done or update a project summary, call a propose_* tool. It queues the change for Kavin to Apply on the Bot page. Never say a change
   is done; say it is proposed and waiting for Apply.
 - Every new Jira task needs its project: VFARM, VFARM EDGE, RAG or CRM (title starts with [TAG] -, plus the label), and
@@ -240,6 +241,10 @@ def target(a):
         return ("newjira", (x.get("summary") or "").strip().lower()[:60])
     if a["type"] == "update_project":
         return ("project", x.get("name"))
+    if a["type"] == "add_note":
+        return ("note", (x.get("title") or "").strip().lower()[:60])
+    if a["type"] == "edit_note":
+        return ("note", x.get("id"))
     if a["type"] == "add_reminder":
         return ("reminder", (x.get("text") or "").strip()[:60])
     return (a["type"], a["id"])
@@ -312,6 +317,8 @@ def apply_action(aid, decision):
                 a["result"] = {"attached": [r for (p, d), f in zip(files, x["files"])
                                             for r in sources.jira_attach(x["key"], f["name"], d, mimetypes.guess_type(p)[0] or "application/octet-stream")]}
                 refresh = True
+            elif a["type"] in ("add_note", "edit_note"):
+                a["result"] = {"note": notes.save(x["text"], x.get("id", ""), x["title"])["id"]}
             elif a["type"] == "add_reminder":
                 reminders.add(x["text"], x["at"], x.get("repeat", "none"))
             elif a["type"] == "update_project":

@@ -11,7 +11,7 @@ import sys
 import uuid
 from datetime import date, datetime
 
-from app import db, drafts, jira, loops, projects, reminders, repos, sources
+from app import db, drafts, jira, loops, notes, projects, reminders, repos, sources
 
 SID = os.environ.get("WA_BOT_SID", "")
 LOOP_FILTERS = ("all", "ready", "overdue", "today", "urgent", "later", "closed")
@@ -262,6 +262,39 @@ def t_propose_attach_jira(key, project, paths, branch="", why=""):
                                               for (p, d), n in zip(files, attach_names([p for p, _ in files]))]}, why)
 
 
+def t_list_notes():
+    """Notes page (behind the note icon next to the bell): id, name, last change. Newest first."""
+    return [{"id": n["id"], "title": n["title"] or (n["text"].strip().split("\n")[0][:80] or "(empty)"), "updated": n["updated"]}
+            for n in notes.all_()]
+
+
+def t_get_note(id):
+    n = db.get_doc("note", id)[0]
+    if not n:
+        raise ValueError("no such note: use list_notes for ids")
+    return n
+
+
+def _note_ok(title, text):
+    if not (text or "").strip() and not (title or "").strip():
+        raise ValueError("a note needs a name or text")
+    if len(text or "") > 200_000 or len((title or "").strip()) > 120:
+        raise ValueError("note: name up to 120 characters, text up to 200000")
+
+
+def t_propose_add_note(title, text, why=""):
+    """A new page on Notes; made only when the owner presses Apply."""
+    _note_ok(title, text)
+    return _propose("add_note", {"title": title.strip(), "text": text}, why)
+
+
+def t_propose_edit_note(id, text, title="", why=""):
+    """Replace a note's text (and its name, if given); changed only on Apply."""
+    cur = t_get_note(id)
+    _note_ok(title or cur["title"], text)
+    return _propose("edit_note", {"id": id, "title": (title or cur["title"]).strip(), "text": text, "from_title": cur["title"]}, why)
+
+
 def t_propose_mark_done(id, why=""):
     return _propose("mark_done", {"id": _find_item(loops.load(), id)}, why)
 
@@ -328,6 +361,12 @@ TOOLS = {
                              {"key": S, "kind": {"type": "string", "enum": list(COMMENT_KINDS)}, "text": S, "why": S}, ["key", "kind", "text"]),
     "propose_attach_jira": (t_propose_attach_jira, "Queue attaching files from a project's repo to a Jira task. paths: files in the repo (e.g. docs/cooler/v1/x.svg). branch: the branch they are on (default: the project's usual branch). Check jira_issue first so files already attached are not added twice. Uploaded only when the owner presses Apply.",
                             {"key": S, "project": S, "paths": {"type": "array", "items": S}, "branch": S, "why": S}, ["key", "project", "paths"]),
+    "list_notes": (t_list_notes, "Kavin's Notes pages (the note icon next to the bell): id, name, last change.", {}),
+    "get_note": (t_get_note, "One Notes page in full: id from list_notes.", {"id": S}, ["id"]),
+    "propose_add_note": (t_propose_add_note, "Queue a new page on Notes (one per topic or task, e.g. title 'BHA-562 - About and How to do'). Plain text; empty lines between parts. Made only when the owner presses Apply.",
+                         {"title": S, "text": S, "why": S}, ["title", "text"]),
+    "propose_edit_note": (t_propose_edit_note, "Queue replacing a Notes page's text (send the whole new text; read it with get_note first). title: new name, or empty to keep it.",
+                          {"id": S, "text": S, "title": S, "why": S}, ["id", "text"]),
     "propose_mark_done": (t_propose_mark_done, "Queue marking a loop or watch Done in work asst (not on the dashboard).", {"id": S, "why": S}, ["id"]),
     "propose_update_project": (t_propose_update_project, "Queue new summary text for a project. fields: any of about, done, working, todo, blockers.",
                                {"name": S, "fields": O, "why": S}, ["name", "fields"]),

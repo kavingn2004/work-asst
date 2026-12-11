@@ -272,3 +272,20 @@ def test_attach_repo_files_to_jira(tmp_path, monkeypatch):
     assert sent == [("BHA-480", "v1_d.svg", b"<svg>1</svg>", "image/svg+xml"), ("BHA-480", "v2_d.svg", b"<svg>2</svg>", "image/svg+xml"),
                     ("BHA-480", "plan.pdf", b"%PDF\x00\xff", "application/pdf")]
     assert db.get_doc("action", aid)[0]["result"]["attached"][2] == {"file": "plan.pdf", "kb": 0}
+
+
+def test_bot_adds_and_edits_notes_only_on_apply():
+    from app import notes
+    botmcp.SID = "s10"
+    with pytest.raises(ValueError):
+        botmcp.t_propose_add_note("", "  ")
+    aid = botmcp.t_propose_add_note("BHA-562 - About and How to do", "About the task:\nx\n\nHow to do the task:\ny")["proposed"]
+    assert notes.all_() == []                                     # nothing until Apply
+    bot.apply_action(aid, "apply")
+    nid = db.get_doc("action", aid)[0]["result"]["note"]
+    assert botmcp.t_list_notes()[0] == {"id": nid, "title": "BHA-562 - About and How to do", "updated": notes.all_()[0]["updated"]}
+    eid = botmcp.t_propose_edit_note(nid, "new text")["proposed"]  # empty title keeps the name
+    bot.apply_action(eid, "apply")
+    assert botmcp.t_get_note(nid)["text"] == "new text" and botmcp.t_get_note(nid)["title"] == "BHA-562 - About and How to do"
+    with pytest.raises(ValueError):
+        botmcp.t_propose_edit_note("nope", "x")
