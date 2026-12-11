@@ -5,6 +5,7 @@ import Bot from "./Bot";
 import Bell from "./Bell";
 import Notes from "./Notes";
 import Today from "./Today";
+import FloatChat from "./FloatChat";
 
 type Route = "home" | DraftKey | "loops" | "tasks" | "p-vfarm" | "p-edge" | "p-rag" | "bot" | "today" | "notes";
 const ROUTES: Route[] = ["home", ...DRAFT_KEYS, "loops", "tasks", "p-vfarm", "p-edge", "p-rag", "bot", "today", "notes"];
@@ -178,6 +179,7 @@ export default function App() {
           : <Drafts k={route as DraftKey} st={st} act={act} copy={copy} confirm={confirm} />}
       </main>
 
+      <FloatChat />
       <div className={`toast${toast ? " show" : ""}`} role="status">{toast}</div>
       {ask && (
         <div className="ov" role="dialog" aria-modal="true" onClick={(e) => e.target === e.currentTarget && setAsk(null)}

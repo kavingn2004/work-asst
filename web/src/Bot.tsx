@@ -131,7 +131,7 @@ function ActionCard({ a, done }: { a: Action; done: () => void }) {
   );
 }
 
-export default function Bot() {
+export default function Bot({ embedded = false }: { embedded?: boolean }) {
   const [rows, setRows] = useState<ChatRow[]>([]);
   const [chat, setChat] = useState<Chat | null>(null);
   const [cid, setCid] = useState<string | null>(() => new URLSearchParams(location.search).get("c"));
@@ -145,7 +145,7 @@ export default function Bot() {
   const end = useRef<HTMLDivElement>(null);
   // chat list: width set by dragging its edge (or arrow keys on it), and hidden/shown with the list button; both remembered
   const [listW, setListW] = useState(() => Math.min(480, Math.max(160, Number(store("wa.chatsW")) || 230)));
-  const [listOn, setListOn] = useState(() => store("wa.chatsOn") !== "0");
+  const [listOn, setListOn] = useState(() => !embedded && store("wa.chatsOn") !== "0");
   useEffect(() => { store("wa.chatsW", String(listW)); }, [listW]);
   useEffect(() => { store("wa.chatsOn", listOn ? "1" : "0"); }, [listOn]);
   const fit = (w: number) => setListW(Math.min(480, Math.max(160, w)));
@@ -160,7 +160,7 @@ export default function Bot() {
   const loadRows = () => fetch("/api/bot").then((r) => r.json()).then(setRows).catch(() => {});
   const loadChat = (id: string) => fetch(`/api/bot/${id}`).then((r) => (r.ok ? r.json() : null)).then((c) => setChat(c)).catch(() => {});
   useEffect(() => { loadRows(); }, []);
-  useEffect(() => { if (cid) loadChat(cid); else setChat(null); history.replaceState(null, "", cid ? `/bot?c=${cid}` : "/bot"); }, [cid]);
+  useEffect(() => { if (cid) loadChat(cid); else setChat(null); if (!embedded) history.replaceState(null, "", cid ? `/bot?c=${cid}` : "/bot"); }, [cid]);
   useEffect(() => {  // while the bot works, follow its steps
     if (!chat?.running) return;
     const t = setInterval(() => { loadChat(chat.id); loadRows(); }, 1500);
@@ -253,11 +253,13 @@ export default function Bot() {
           onPointerDown={drag} onDoubleClick={() => setListW(230)}
           onKeyDown={(e) => { if (e.key === "ArrowLeft") fit(listW - 16); if (e.key === "ArrowRight") fit(listW + 16); }} />}
         <section className={`convo${chat ? "" : " empty"}`}>
-          <div className="convo-bar">
+          {!embedded && <div className="convo-bar">
             <button type="button" className="ibtn ghost" onClick={() => setListOn(!listOn)} aria-expanded={listOn}
               title={listOn ? "Hide chat list" : "Show chat list"} aria-label={listOn ? "Hide chat list" : "Show chat list"}><Icon name="menu" size={18} /></button>
             {!listOn && <button type="button" className="ibtn ghost" onClick={() => setCid(null)} title="New chat" aria-label="New chat"><Icon name="edit" size={16} /></button>}
-          </div>
+            {chat && <button type="button" className="ibtn ghost" title="Float this chat over every page" aria-label="Float this chat"
+              onClick={() => { store("wa.float", chat.id); dispatchEvent(new Event("wa:float")); }}><Icon name="external" size={16} /></button>}
+          </div>}
           {!chat ? (
             <div className="bot-hello">
               <h1>What can I help with?</h1>
