@@ -18,8 +18,9 @@ from app import jira, loops, repos
 
 HOME = Path.home()
 # project -> (local clone, branch to read). The bot reads origin/<branch>, fetched at most every FETCH_EVERY seconds.
-CODE = {"VFARM": (HOME / "orca/workspaces/bhavfarm/bha-327", "develop"),
-        "VFARM EDGE": (HOME / "orca/workspaces/vfarm-edge/land_rover", "develop"),
+# Permanent clones only: Orca workspaces are deleted when their task ends, which broke the code tools.
+CODE = {"VFARM": (HOME / "projects/bha/vfarm/bhavfarm", "develop"),
+        "VFARM EDGE": (HOME / "projects/bha/vfarm-edge", "develop"),
         "RAG": (HOME / "projects/bha/bharag", "develop")}
 FETCH_EVERY = 1800
 MAX = 20000  # characters handed back per call
@@ -41,6 +42,8 @@ def _git(project, *args, run=None, ok=(0,)):
     if project not in CODE:
         raise ValueError(f"project must be one of {list(CODE)}")
     repo, branch = CODE[project]
+    if not (repo / ".git").exists():
+        raise ValueError(f"no clone of {project} at {repo}; clone it there or fix CODE in app/sources.py")
     head = repo / ".git" / "FETCH_HEAD"
     if not head.exists() or time.time() - head.stat().st_mtime > FETCH_EVERY:
         run(["git", "-C", str(repo), "fetch", "-q", "origin", branch], capture_output=True, timeout=60)
