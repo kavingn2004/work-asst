@@ -504,13 +504,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": True})
             except ValueError as e:
                 return self.send_error(400, str(e)[:200])
-        if self.path in ("/notes/save", "/notes/delete"):
+        if self.path in ("/notes/save", "/notes/delete", "/notes/move"):
             if not self.headers.get("X-WA"):
                 return self.send_error(403, "not from the work asst page")
             form = {k: v[0] for k, v in parse_qs(self.rfile.read(n).decode(), keep_blank_values=True).items()}
             try:
                 if self.path == "/notes/save":
                     return self._json(notes.save(form.get("text", ""), form.get("id", ""), form.get("title", "")))
+                if self.path == "/notes/move":
+                    return self._json(notes.move(form.get("id", ""), form.get("way", "")))
                 notes.delete(form.get("id", ""))
                 return self._json({"ok": True})
             except ValueError as e:

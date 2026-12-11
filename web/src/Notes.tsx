@@ -5,7 +5,6 @@ import { Icon } from "./icons";
 // Notes page: a list on the left, a plain text page on the right, like a .txt file. Saves itself while you type.
 // the note's own name, else its first line
 const title = (t: string, name = "") => name.trim() || t.split("\n").find((l) => l.trim())?.trim().slice(0, 80) || "Untitled note";
-const sortNew = (l: Note[]) => [...l].sort((a, b) => b.updated.localeCompare(a.updated));
 
 async function saveNote(text: string, id: string, title: string): Promise<Note> {
   const r = await fetch("/notes/save", { method: "POST", headers: { "X-WA": "1", "Content-Type": "application/x-www-form-urlencoded" },
@@ -15,7 +14,7 @@ async function saveNote(text: string, id: string, title: string): Promise<Note> 
 }
 
 export default function Notes({ st, copy, confirm }: { st: State; copy: (t: string) => void; confirm: (msg: string, ok: string, run: () => void) => void }) {
-  const [list, setList] = useState<Note[]>(() => sortNew(st.notes ?? []));
+  const [list, setList] = useState<Note[]>(() => st.notes ?? [])  // already in the owner's order (server);
   const [cur, setCur] = useState<string>(() => new URLSearchParams(location.search).get("n") ?? (st.notes?.[0]?.id ?? ""));
   const [text, setText] = useState(() => list.find((n) => n.id === cur)?.text ?? "");
   const [name, setName] = useState(() => list.find((n) => n.id === cur)?.title ?? "");
@@ -40,7 +39,7 @@ export default function Notes({ st, copy, confirm }: { st: State; copy: (t: stri
         const n = await saveNote(body, idRef.current, nameRef.current);
         idRef.current = n.id;
         setCur((c) => (c === "" ? n.id : c));
-        setList((l) => sortNew([n, ...l.filter((x) => x.id !== n.id)]));
+        setList((l) => (l.some((x) => x.id === n.id) ? l.map((x) => (x.id === n.id ? n : x)) : [n, ...l]));  // keep its place; new on top
         setStatus(`Saved ${n.updated.slice(11)}`);
       } catch (e) { dirty.current = true; setStatus(`Not saved: ${String(e).replace(/^Error: /, "")}`); }
     });
@@ -79,6 +78,17 @@ export default function Notes({ st, copy, confirm }: { st: State; copy: (t: stri
     setList(rest);
     idRef.current = rest[0]?.id ?? ""; setCur(idRef.current); setText(rest[0]?.text ?? ""); setName(rest[0]?.title ?? ""); nameRef.current = rest[0]?.title ?? ""; setStatus("Deleted");
   };
+  const move = async (way: "up" | "down") => {
+    await flush();
+    try {
+      const r = await fetch("/notes/move", { method: "POST", headers: { "X-WA": "1", "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ id: idRef.current, way }) });
+      if (!r.ok) throw new Error((await r.text()).slice(0, 200) || `HTTP ${r.status}`);
+      const order: string[] = await r.json();
+      setList((l) => order.map((id) => l.find((n) => n.id === id)).filter((n): n is Note => !!n));
+    } catch (e) { setStatus(`Not moved: ${String(e).replace(/^Error: /, "")}`); }
+  };
+  const at = list.findIndex((n) => n.id === cur);
   const download = () => {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
@@ -109,6 +119,8 @@ export default function Notes({ st, copy, confirm }: { st: State; copy: (t: stri
           <div className="note-bar">
             <small>{status || (cur ? list.find((n) => n.id === cur)?.updated : "New note")} · {words} words · {text.length} chars</small>
             <span className="spacer" />
+            <button className="icon-btn" title="Move up" aria-label="Move note up" onClick={() => move("up")} disabled={at <= 0}><Icon name="up" size={15} /></button>
+            <button className="icon-btn" title="Move down" aria-label="Move note down" onClick={() => move("down")} disabled={at < 0 || at >= list.length - 1}><Icon name="down" size={15} /></button>
             <button className="icon-btn" title="Copy all" aria-label="Copy note" onClick={() => copy(text)} disabled={!text}><Icon name="copy" size={15} /></button>
             <button className="icon-btn" title="Download as .txt" aria-label="Download as text file" onClick={download} disabled={!text}><Icon name="external" size={15} /></button>
             <button className="icon-btn del" title="Delete note" aria-label="Delete note" onClick={remove}><Icon name="trash" size={15} /></button>
