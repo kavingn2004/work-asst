@@ -9,14 +9,15 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from app import db
+from app import config, db
 
 ROOT = Path(__file__).resolve().parent.parent
-REPOS = {"VFARM": "bhanetworkgh/bhavfarm", "VFARM EDGE": "bhanetworkgh/vfarm-edge", "RAG": "bhanetworkgh/bharag"}
+# shortcut: project names are also fixed in projects.NAMES and the web nav; renaming one needs both, upgrade if teams differ
+REPOS = config.items("WA_REPOS", "VFARM=bhanetworkgh/bhavfarm, VFARM EDGE=bhanetworkgh/vfarm-edge, RAG=bhanetworkgh/bharag")
 FIELDS = "number,title,url,headRefName,author,createdAt,mergedAt,isDraft,commits"
-# Kavin's own commit identities. The shared bhanetworkgh account is used by teammates too, so it does not count.
-MINE_LOGINS = {"kavin-gn", "kavingn2004"}
-MINE_EMAIL_PREFIXES = ("kavin", "kavingn")
+# The owner's own commit identities. A shared GitHub account used by teammates too must not be listed.
+MINE_LOGINS = set(config.words("WA_GIT_LOGINS", "kavin-gn, kavingn2004"))
+MINE_EMAIL_PREFIXES = config.words("WA_GIT_EMAIL_PREFIXES", "kavin, kavingn")
 
 
 def prs(repo, state, limit, run=subprocess.run):

@@ -11,10 +11,11 @@ import time
 import urllib.request
 from datetime import datetime, timedelta
 
-from app import loops
+from app import config, loops
 
-CDP = "http://127.0.0.1:9222"
-ME = "Kavin"            # Slack display name starts with this
+CDP = config.get("WA_CDP", "http://127.0.0.1:9222")   # the debug-port Chrome signed in to Slack and the dashboard
+WORKSPACE = config.get("WA_SLACK_WORKSPACE", "https://bayshorizonnetwork.slack.com").rstrip("/")
+ME = config.get("WA_SLACK_NAME", "Kavin")             # Slack display name starts with this
 DAYS = 14               # only loops closed in the last two weeks
 MAX_THREADS = 15        # per run, so one hour's run stays short
 PANE = """(() => { const p = document.querySelector('[data-qa="threads_flexpane"]') || document.querySelector('.p-flexpane');

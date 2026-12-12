@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlparse
 # systemd starts us without ~/.local/bin, where git-lfs lives; vfarm-edge checkouts fail without it
 os.environ["PATH"] = f"{Path.home() / '.local/bin'}:{os.environ.get('PATH', '')}"
 
-from app import bot, db, drafts, jira, loops, notes, projects, reminders, repos, routine, sources, uploads
+from app import bot, config, db, drafts, jira, loops, notes, projects, pull, reminders, repos, routine, slack, sources, uploads
 
 HISTORY = drafts.History(drafts.FILES)
 # Threads of this server; loops.locked() is what keeps the separate pull timer process out.
@@ -33,9 +33,9 @@ ROOT = Path(__file__).resolve().parent.parent
 _VENV_PY = ROOT / ".venv" / "bin" / "python"
 # Same command the 15-min timer runs; the venv has websocket-client, the page's python may not.
 PULL_CMD = [str(_VENV_PY if _VENV_PY.exists() else sys.executable), "-m", "app.pull"]
-CDP = os.environ.get("WA_CDP", "http://127.0.0.1:9222")
+CDP = slack.CDP
 # Open buttons may only send Chrome to these sites (the loop record, its Slack thread, the dashboard).
-OPEN_HOSTS = ("slack.com", "airtable.com", "dashboard.bhanetwork.org", "atlassian.net")
+OPEN_HOSTS = ("slack.com", "airtable.com", urlparse(pull.DASH).hostname, "atlassian.net")
 # Addresses of the React page (it routes them itself); "/" with ?f=… is still the old HTML page.
 PAGES = {"/home", "/bha", "/jira", "/stacx", "/loops", "/tasks", "/vfarm", "/vfarm-edge", "/rag", "/bot", "/today", "/notes"}
 WEB = Path(os.environ.get("WA_WEB", Path(__file__).resolve().parent.parent / "web" / "dist"))  # built React page
@@ -691,7 +691,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def make_server(port=None):
-    port = int(os.environ.get("WA_PORT", 8765)) if port is None else port
+    port = int(config.get("WA_PORT", "8765")) if port is None else port
     return ThreadingHTTPServer(("127.0.0.1", port), Handler)
 
 

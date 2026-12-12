@@ -1,5 +1,5 @@
 """Read-only pull of the owner's loops and decision watches from the BHA dashboard, through his
-logged-in Chrome (CDP, --remote-debugging-port=9222). GET only: no POST, no click, no navigation.
+logged-in Chrome (CDP, WA_CDP in .env). GET only: no POST, no click, no navigation.
 
 Normaliser written from the dashboard's TypeScript types; UNVERIFIED until real samples are in
 data/pull_sample/ (see its README).
@@ -17,14 +17,14 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-from app import loops
+from app import config, loops, slack
 
-DASH = "https://dashboard.bhanetwork.org"
+DASH = config.get("WA_DASHBOARD", "https://dashboard.bhanetwork.org").rstrip("/")
 # blockers: the Income Board's "Blocked by" / "Unblocks on" per loop; extra, so a failure there does not fail the pull
 ROUTES = ("/api/open-loops", "/api/bays/decision-watches", "/api/income-board/blockers")
 URLS = tuple(DASH + r for r in ROUTES)
-OWNER_BUILDER = "kavin"
-OWNER_SLACK = "U0BNQGG020Y"
+OWNER_BUILDER = config.get("WA_LOOP_OWNER", "kavin")        # a loop's "owner" on the dashboard
+OWNER_SLACK = config.get("WA_SLACK_USER_ID", "U0BNQGG020Y")  # a watch's owner_user_id
 FETCH = "fetch({url},{{credentials:'include',redirect:'manual'}}).then(async r=>({{status:r.status,type:r.type,text:await r.text()}}))"
 
 
@@ -66,7 +66,7 @@ def normalise_loops(data, blocked=None):
 
 def _mine(w):
     uid = w.get("owner_user_id")
-    return uid == OWNER_SLACK or (not uid and re.search("kavin", w.get("owner_name") or "", re.I))
+    return uid == OWNER_SLACK or (not uid and re.search(re.escape(OWNER_BUILDER), w.get("owner_name") or "", re.I))
 
 
 def normalise_watches(data):
@@ -76,12 +76,12 @@ def normalise_watches(data):
             for w in _rows(data, "watches", ROUTES[1]) if _mine(w)]
 
 
-def cdp_fetch_all(port=9222, timeout=20):
+def cdp_fetch_all(timeout=20):
     """{route: (status, response type, text)} fetched inside the logged-in dashboard tab."""
     try:
-        tabs = json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=timeout))
+        tabs = json.load(urllib.request.urlopen(f"{slack.CDP}/json", timeout=timeout))
     except (urllib.error.URLError, ConnectionError) as e:
-        raise PullError(f"Chrome not running with --remote-debugging-port={port}") from e
+        raise PullError(f"Chrome not running with its debug port at {slack.CDP}") from e
     tab = next((t for t in tabs if t.get("type") == "page" and t.get("url", "").startswith(DASH)), None)
     if tab is None:
         raise PullError("no dashboard tab open")
@@ -89,7 +89,7 @@ def cdp_fetch_all(port=9222, timeout=20):
     try:
         ws = websocket.create_connection(tab["webSocketDebuggerUrl"], timeout=timeout)
     except ConnectionError as e:
-        raise PullError(f"Chrome not running with --remote-debugging-port={port}") from e
+        raise PullError(f"Chrome not running with its debug port at {slack.CDP}") from e
     out, n = {}, 0
 
     def ask(url):

@@ -17,15 +17,16 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from app import jira, loops, repos
+from app import config, jira, loops, repos
 
 HOME = Path.home()
 # project -> (local clone, branch to read). The bot reads origin/<branch>, fetched at most every FETCH_EVERY seconds.
 # Permanent clones only: Orca workspaces are deleted when their task ends, which broke the code tools.
-CODE = {"VFARM": (HOME / "projects/bha/vfarm/bhavfarm", "develop"),
-        "VFARM EDGE": (HOME / "projects/bha/vfarm-edge", "develop"),
-        "RAG": (HOME / "projects/bha/bharag", "develop")}
-FETCH_EVERY = 1800
+BRANCH = config.get("WA_GIT_BRANCH", "develop")
+CODE = {k: (Path(v).expanduser(), BRANCH) for k, v in config.items(
+    "WA_CLONES", "VFARM=~/projects/bha/vfarm/bhavfarm, VFARM EDGE=~/projects/bha/vfarm-edge, RAG=~/projects/bha/bharag").items()}
+FETCH_EVERY = int(config.get("WA_GIT_FETCH_EVERY", "1800"))
+GIT_APPLY = config.on("WA_GIT_APPLY")  # off: the bot can still read git / gh, but cannot queue or run changes
 MAX = 20000  # characters handed back per call
 
 
@@ -215,6 +216,8 @@ def git_steps(steps):
 def git_run(project, steps, base=""):
     """Runs the steps one by one in a new worktree of the project at origin/<base> (detached); stops at the first
     failure. The worktree is removed after, so only what was pushed or sent to GitHub stays."""
+    if not GIT_APPLY:
+        raise ValueError("git changes are turned off here (WA_GIT_APPLY=0 in .env)")
     steps = git_steps(steps)
     repo, branch = _repo(project)
     base = _safe(base or branch, "base")
@@ -421,7 +424,7 @@ def _tab():
     try:
         return slack.Tab()
     except OSError:
-        raise ValueError("the debug Chrome is not running (port 9222). Start it: ~/projects/personal/work-asst/scripts/start-chrome.sh "
+        raise ValueError(f"the debug Chrome is not running ({slack.CDP}). Start it: scripts/start-chrome.sh "
                          "(it also starts by itself at login)") from None
 
 
@@ -454,10 +457,10 @@ def slack_channel(channel):
     from app import slack
     channel = _safe(channel, "channel").lstrip("#")
     if not re.fullmatch(r"[A-Za-z0-9._-]{2,80}", channel):
-        raise ValueError("channel: an id like C0BN30RU3UK or a name like workflow-logs-kavin")
+        raise ValueError("channel: an id like C0123456789 or a channel name")
     tab = _tab()
     try:
-        tab.call("Page.navigate", url=f"https://bayshorizonnetwork.slack.com/messages/{channel}")
+        tab.call("Page.navigate", url=f"{slack.WORKSPACE}/messages/{channel}")
         text = ""
         for _ in range(25):
             time.sleep(1.5)

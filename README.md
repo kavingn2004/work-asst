@@ -9,6 +9,12 @@ A local page on http://127.0.0.1:8765 with four tabs:
 
 Nothing is sent to Slack, Jira or the dashboard from here. Local git only: no remote.
 
+## Settings (for anyone running their own copy)
+
+Who you are, your Slack, the dashboard, your loops, your repos and clones, and whether the bot may apply git changes
+are all in `.env`, not in code. Copy `.env.example` to `.env` and change the lines that differ for you; each line is
+explained there and a missing line keeps the default. Then `systemctl --user restart work-asst work-asst-desk`.
+
 ## Data
 
 Everything except the drafts lives in one SQLite file, `data/work.db` (moved from data/*.json on 2026-12-05):

@@ -12,7 +12,7 @@ import sys
 import uuid
 from datetime import date, datetime
 
-from app import db, drafts, jira, loops, notes, projects, reminders, repos, sources
+from app import config, db, drafts, jira, loops, notes, projects, reminders, repos, sources
 
 SID = os.environ.get("WA_BOT_SID", "")
 LOOP_FILTERS = ("all", "ready", "overdue", "today", "urgent", "later", "closed")
@@ -288,6 +288,8 @@ def t_propose_attach_jira(key, project, paths, branch="", why=""):
 def t_propose_git(project, steps, base="", why=""):
     """git / gh commands that change things (branch, commit, cherry-pick, push, gh pr create/merge/comment …).
     Checked now, run only when the owner presses Apply."""
+    if not sources.GIT_APPLY:
+        raise ValueError("git changes are turned off here (WA_GIT_APPLY=0 in .env): read with git_read / gh_read only")
     steps = [shlex.join(s) for s in sources.git_steps(steps)]
     sources._repo(project)
     return _propose("git", {"project": project, "base": base or sources.CODE[project][1], "steps": steps}, why)
@@ -356,7 +358,7 @@ TOOLS = {
                 {"kind": S, "id": S, "limit": I}, ["kind", "id"]),
     "slack_thread": (sources.slack_thread, "Read a Slack thread (BHA workspace): a loop's short id (e.g. 6K79) or a thread link. Slow (10-60 s).",
                      {"loop_or_url": S}, ["loop_or_url"]),
-    "slack_channel": (sources.slack_channel, "Recent messages of a Slack channel (BHA workspace), by id (C0BN30RU3UK = Kavin's workflow-logs) or name. Slow.",
+    "slack_channel": (sources.slack_channel, "Recent messages of a Slack channel (BHA workspace), by id (C0…) or name. Slow.",
                       {"channel": S}, ["channel"]),
     "jira_issue": (sources.jira_issue, "One Jira task in full, live from Jira: description, comments, attachments (file name, type, size, who, when), status, parent, labels. key like BHA-459.",
                    {"key": S}, ["key"]),
@@ -423,7 +425,7 @@ def tool_list():
     out = []
     for name, spec in TOOLS.items():
         props = spec[2]
-        out.append({"name": name, "description": spec[1],
+        out.append({"name": name, "description": spec[1].replace("Kavin", config.get("WA_OWNER_NAME", "Kavin")),
                     "inputSchema": {"type": "object", "properties": props, "required": list(spec[3]) if len(spec) > 3 else []}})
     return out
 

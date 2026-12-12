@@ -17,11 +17,12 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from app import db, drafts, loops, notes, projects, reminders, uploads
+from app import config, db, drafts, loops, notes, projects, reminders, uploads
 
 ROOT = Path(__file__).resolve().parent.parent
 # The service's PATH may lack ~/.local/bin (where the CLI installs itself), so look there too.
 CLAUDE = os.environ.get("WA_CLAUDE") or shutil.which("claude") or str(Path.home() / ".local/bin/claude")
+OWNER = config.get("WA_OWNER_NAME", "Kavin")  # the person this work asst belongs to, as the bot calls them
 TIMEOUT = 300
 RUNS = {}  # chat id -> {"steps": [...], "started": t}; a chat is "running" while it is in here
 LOCK = threading.Lock()
@@ -126,7 +127,7 @@ def workdir(chat):
 def command(cid, claude_sid, first, mcp_cfg, tools=""):
     cmd = [CLAUDE, "-p", "--output-format", "stream-json", "--verbose", "--tools", tools,
            "--mcp-config", mcp_cfg, "--strict-mcp-config", "--allowedTools", "mcp__wa",
-           "--append-system-prompt", SYSTEM]
+           "--append-system-prompt", SYSTEM.replace("Kavin", OWNER)]
     return cmd + (["--session-id", claude_sid] if first else ["--resume", claude_sid])
 
 

@@ -210,7 +210,7 @@ def run_with_fake(tmp_path):
 
 def test_fail_no_chrome(monkeypatch, tmp_path):
     fake_chrome(monkeypatch, refuse=True)
-    assert run_with_fake(tmp_path) == "Chrome not running with --remote-debugging-port=9222"
+    assert run_with_fake(tmp_path) == "Chrome not running with its debug port at http://127.0.0.1:9222"
 
 
 def test_fail_no_dashboard_tab(monkeypatch, tmp_path):

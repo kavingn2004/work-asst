@@ -5,6 +5,7 @@ Drag the logo to move it. The chat window's close button only hides it, so a run
 Runs as an X11 client (XWayland): GNOME on Wayland ignores "always on top" from native Wayland apps.
 """
 import os
+import sys
 os.environ.setdefault("GDK_BACKEND", "x11")
 from pathlib import Path
 
@@ -14,7 +15,9 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("WebKit2", "4.1")
 from gi.repository import Gdk, GdkPixbuf, Gtk, WebKit2  # noqa: E402
 
-URL = os.environ.get("WA_URL", "http://127.0.0.1:8765") + "/bot"
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from app import config  # noqa: E402  (stdlib only, so the system python3 can load it)
+URL = f"http://127.0.0.1:{config.get('WA_PORT', '8765')}/bot"
 LOGO = Path(__file__).resolve().parent.parent / "web/public/favicon.svg"
 DATA = Path.home() / ".local/share/work-asst-desk"   # keeps the chat's localStorage between runs
 SIZE = 52

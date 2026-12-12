@@ -18,7 +18,7 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-from app import db
+from app import config, db
 
 ROOT = Path(__file__).resolve().parent.parent
 ENV = Path(os.environ.get("WA_ENV", ROOT / ".env"))
@@ -33,13 +33,7 @@ class JiraError(Exception):
 
 def read_env(path=ENV):
     """KEY=value lines; # comments. Values from the real environment win."""
-    out = {}
-    if path.exists():
-        for line in path.read_text().splitlines():
-            line = line.strip()
-            if line and not line.startswith("#") and "=" in line:
-                k, v = line.split("=", 1)
-                out[k.strip()] = v.strip().strip('"').strip("'")
+    out = config.parse(path)
     out.update({k: v for k, v in os.environ.items() if k.startswith("JIRA_")})
     return out
 

@@ -7,9 +7,9 @@ Shortcut: drives Drive's web page, so a Drive page change can break it; the erro
 import json
 import time
 
-from app import loops, uploads
+from app import config, loops, uploads
 
-FOLDER = "https://drive.google.com/drive/folders/12-QJZ3GSF2gxiUagLwlYpCDdOmOpAkYN"  # "Loops Proof"
+FOLDER = config.get("WA_DRIVE_FOLDER", "https://drive.google.com/drive/folders/12-QJZ3GSF2gxiUagLwlYpCDdOmOpAkYN")  # "Loops Proof"
 
 CLICK_NEW = """(() => { const b = [...document.querySelectorAll('button,[role=button]')]
   .find(e => /^new$/i.test((e.getAttribute('aria-label') || e.innerText || '').trim()));
