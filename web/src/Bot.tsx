@@ -135,7 +135,7 @@ function ActionCard({ a, done }: { a: Action; done: () => void }) {
   );
 }
 
-export default function Bot({ embedded = false }: { embedded?: boolean }) {
+export default function Bot({ embedded = false, desk = false }: { embedded?: boolean; desk?: boolean }) {
   const [rows, setRows] = useState<ChatRow[]>([]);
   const [chat, setChat] = useState<Chat | null>(null);
   const [cid, setCid] = useState<string | null>(() => new URLSearchParams(location.search).get("c"));
@@ -151,7 +151,7 @@ export default function Bot({ embedded = false }: { embedded?: boolean }) {
   const [listW, setListW] = useState(() => Math.min(480, Math.max(160, Number(store("wa.chatsW")) || 230)));
   const [listOn, setListOn] = useState(() => !embedded && store("wa.chatsOn") !== "0");
   useEffect(() => { store("wa.chatsW", String(listW)); }, [listW]);
-  useEffect(() => { store("wa.chatsOn", listOn ? "1" : "0"); }, [listOn]);
+  useEffect(() => { if (!embedded) store("wa.chatsOn", listOn ? "1" : "0"); }, [listOn]);  // the one-chat float view must not turn the list off for the full page
   const fit = (w: number) => setListW(Math.min(480, Math.max(160, w)));
   const drag = (e: RPointerEvent) => {
     e.preventDefault();
@@ -261,7 +261,7 @@ export default function Bot({ embedded = false }: { embedded?: boolean }) {
             <button type="button" className="ibtn ghost" onClick={() => setListOn(!listOn)} aria-expanded={listOn}
               title={listOn ? "Hide chat list" : "Show chat list"} aria-label={listOn ? "Hide chat list" : "Show chat list"}><Icon name="menu" size={18} /></button>
             {!listOn && <button type="button" className="ibtn ghost" onClick={() => setCid(null)} title="New chat" aria-label="New chat"><Icon name="edit" size={16} /></button>}
-            {chat && <button type="button" className="ibtn ghost" title="Float this chat over every page" aria-label="Float this chat"
+            {chat && !desk && <button type="button" className="ibtn ghost" title="Float this chat over every page" aria-label="Float this chat"
               onClick={() => { store("wa.float", chat.id); dispatchEvent(new Event("wa:float")); }}><Icon name="external" size={16} /></button>}
           </div>}
           {!chat ? (
