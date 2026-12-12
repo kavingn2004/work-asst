@@ -100,6 +100,10 @@ function ActionCard({ a, done }: { a: Action; done: () => void }) {
     dispatchEvent(new Event("wa:reload"));  // bell and Today page update now, not at the next minute
   };
   const x = a.args;
+  // the ready-to-paste text alone (no tab/title line), for drafts and other messages
+  const body: string | undefined = a.type === "add_draft" ? x.body : ["set_close_msg", "comment_jira", "add_note", "edit_note"].includes(a.type) ? x.text : undefined;
+  const [copied, setCopied] = useState(false);
+  const copyBody = () => navigator.clipboard.writeText(body ?? "").then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }, () => setFail("Copy failed"));
   const preview = a.type === "add_draft" ? `${x.tab.toUpperCase()} tab · ${x.title}\n\n${x.body}`
     : a.type === "set_close_msg" ? `${x.id}\n\n${x.text}` : a.type === "set_due" ? `${x.id} → ${x.due ?? "no due date"}`
     : a.type === "move_jira" ? `${x.key}: ${x.from ?? "now"} → ${x.to}\n\nThis changes the task in Jira when you press Apply.`
@@ -116,7 +120,9 @@ function ActionCard({ a, done }: { a: Action; done: () => void }) {
   return (
     <div className={`act ${a.status}`}>
       <div className="act-h"><Icon name="edit" size={14} /><b>{LABEL[a.type] ?? a.type}</b>
-        <span className={`act-s ${a.status}`}>{a.status === "pending" ? "waiting for you" : a.status === "superseded" ? "replaced by a newer version" : a.status}</span></div>
+        <span className={`act-s ${a.status}`}>{a.status === "pending" ? "waiting for you" : a.status === "superseded" ? "replaced by a newer version" : a.status}</span>
+        {body && <button type="button" className="btn sm act-copy" onClick={copyBody} title="Copy the text, ready to paste" aria-label="Copy draft text">
+          <Icon name={copied ? "closed" : "copy"} size={13} /> {copied ? "Copied" : "Copy"}</button>}</div>
       {a.why && <small className="act-why">{a.why}</small>}
       <pre>{preview}</pre>
       {a.result?.key && <small className="act-ok">Created <b>{a.result.key}</b>{a.result.moved_to ? ` · moved to ${a.result.moved_to}` : ""}{a.result.move_error ? ` · move failed: ${a.result.move_error}` : ""}</small>}

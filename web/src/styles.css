@@ -565,3 +565,4 @@ body.in-float .col { padding-top: 14px; }
 /* top-bar switch for the desktop WA logo: greyed out when off */
 .desk-tog img { width: 18px; height: 18px; display: block; filter: grayscale(1); opacity: .45; }
 .desk-tog.on img { filter: none; opacity: 1; }
+.act-copy { margin-left: 6px; display: inline-flex; align-items: center; gap: 4px; }
