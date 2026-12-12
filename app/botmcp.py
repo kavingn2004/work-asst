@@ -63,6 +63,28 @@ def t_get_loop(id):
     return {**it, "state": loops.state(it, date.today()), "when": loops.when_text(it, date.today())}
 
 
+def t_dashboard_loop(id):
+    """The loop or watch as the BHA dashboard has it right now (read through the logged-in Chrome, GET only)."""
+    from datetime import datetime
+    from app import pull
+    want = str(id).strip().upper()
+    hit = lambda v: bool(v) and (v.upper() == want or v.upper().endswith("-" + want))
+    res = pull.cdp_fetch_all()
+    out = {"read_at": datetime.now().astimezone().isoformat(timespec="seconds")}
+    for route, key, idk, name in ((pull.ROUTES[0], "loops", "loop_id", "loop"), (pull.ROUTES[1], "watches", "watch_id", "watch"),
+                                  (pull.ROUTES[2], "rows", "loop_id", "blocker")):
+        status, _, text = res.get(route, (0, "", ""))
+        if status != 200:
+            out[name + "_error"] = f"HTTP {status} from {route}" if status else f"not read: {route}"
+            continue
+        row = next((r for r in json.loads(text).get(key) or [] if hit(r.get(idk))), None)
+        if row:
+            out[name] = row
+    if not any(k in out for k in ("loop", "watch")):
+        out["note"] = f"{id} is not in the dashboard's open loops or watches (closed, or not this id)"
+    return out
+
+
 def t_list_jira(category="open", project="", limit=60):
     issues = jira.load()["issues"]
     test = {"open": lambda t: t["category"] != "done", "done": lambda t: t["category"] == "done", "all": lambda t: True,
@@ -321,6 +343,8 @@ TOOLS = {
                {"query": S, "limit": I}, ["query"]),
     "list_loops": (t_list_loops, f"List loops and watches. filter: one of {LOOP_FILTERS} ('ready' = open with a close msg written). kind: loop or watch.",
                    {"filter": S, "kind": S, "limit": I}),
+    "dashboard_loop": (t_dashboard_loop, "Read one loop or watch LIVE from the BHA dashboard now (not the hourly copy): every field the dashboard has, plus its Income Board blocker row (blocked_by, unblock_date). Use it to check a recent write, e.g. one Genie just made. id: full id or the last 4 letters.",
+                       {"id": S}, ["id"]),
     "get_loop": (t_get_loop, "Everything about one loop or watch: full id or the 4-letter short id (e.g. 6K79).", {"id": S}, ["id"]),
     "list_jira": (t_list_jira, "My Jira tasks. category: open, done, all, new (To Do), indeterminate (In Progress). project: a word to filter by, e.g. VFARM, rover, RAG, CRM.",
                   {"category": S, "project": S, "limit": I}),

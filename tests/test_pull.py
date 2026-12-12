@@ -177,7 +177,12 @@ def fake_chrome(monkeypatch, tabs=None, replies=None, refuse=False):
 DASH_TAB = {"type": "page", "url": "https://dashboard.bhanetwork.org/bays", "webSocketDebuggerUrl": "ws://127.0.0.1:9222/devtools/page/1"}
 
 
+BLOCKERS = json.dumps({"rows": [{"loop_id": "LOOP-1700000000001-SYN1", "blocked_by": "Board A power", "unblock_date": "2026-12-20"}]})
+
+
 def body_for(url):
+    if url.endswith("/api/income-board/blockers"):
+        return {"status": 200, "type": "basic", "text": BLOCKERS}
     name = "open-loops" if url.endswith("/api/open-loops") else "decision-watches"
     return {"status": 200, "type": "basic", "text": (SAMPLES / f"{name}.json").read_text()}
 
@@ -188,7 +193,7 @@ def test_cdp_fetch_all_reads_both_routes_get_only(monkeypatch):
                           replies=body_for)
     out = pull.cdp_fetch_all()
     assert set(out) == set(pull.ROUTES) and all(v[0] == 200 for v in out.values())
-    assert [m["method"] for m in sent] == ["Runtime.evaluate", "Runtime.evaluate"]
+    assert [m["method"] for m in sent] == ["Runtime.evaluate"] * 3
     exprs = [m["params"]["expression"] for m in sent]
     assert [re.search(r'fetch\("([^"]+)"', e).group(1) for e in exprs] == [pull.DASH + r for r in pull.ROUTES]
     assert all("credentials:'include'" in e and "redirect:'manual'" in e and "method" not in e for e in exprs)
@@ -306,8 +311,21 @@ def test_tab_error_is_retried_once_then_explained(monkeypatch):
         calls["n"] += 1
         return {"exception": "TypeError: Failed to fetch"} if calls["n"] == 1 else body_for(url)
     fake_chrome(monkeypatch, tabs=[DASH_TAB], replies=flaky)
-    assert set(pull.cdp_fetch_all()) == set(pull.ROUTES) and calls["n"] == 3
+    assert set(pull.cdp_fetch_all()) == set(pull.ROUTES) and calls["n"] == 4
     fake_chrome(monkeypatch, tabs=[DASH_TAB], replies=lambda u: {"exception": "TypeError: Failed to fetch"})
     with pytest.raises(pull.PullError) as e:
         pull.cdp_fetch_all()
     assert "TypeError: Failed to fetch" in str(e.value) and "Reload the dashboard tab" in str(e.value)
+
+
+def test_blocked_by_is_pulled_and_its_failure_does_not_fail_the_pull(tmp_path):
+    p, _ = seeded(tmp_path)
+    res = {**ok_fetch(), pull.ROUTES[2]: (200, "basic", BLOCKERS)}
+    assert pull.run(p, fetcher=lambda: res, now=NOW) == 0
+    it = loops.load(p)["items"]["LOOP-1700000000001-SYN1"]
+    assert it["blocked_by"] == "Board A power" and it["unblock_date"] == "2026-12-20"
+    # blockers route down or garbled: loops still pull, the field is just empty
+    for bad in ((500, "basic", "err"), (200, "basic", "<html>")):
+        assert pull.run(p, fetcher=lambda: {**ok_fetch(), pull.ROUTES[2]: bad}, now=NOW) == 0
+        assert loops.load(p)["items"]["LOOP-1700000000001-SYN1"]["blocked_by"] is None
+    assert pull.run(p, fetcher=ok_fetch, now=NOW) == 0  # not fetched at all

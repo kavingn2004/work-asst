@@ -20,7 +20,8 @@ from pathlib import Path
 from app import loops
 
 DASH = "https://dashboard.bhanetwork.org"
-ROUTES = ("/api/open-loops", "/api/bays/decision-watches")
+# blockers: the Income Board's "Blocked by" / "Unblocks on" per loop; extra, so a failure there does not fail the pull
+ROUTES = ("/api/open-loops", "/api/bays/decision-watches", "/api/income-board/blockers")
 URLS = tuple(DASH + r for r in ROUTES)
 OWNER_BUILDER = "kavin"
 OWNER_SLACK = "U0BNQGG020Y"
@@ -46,8 +47,16 @@ def _rows(data, key, route):
     return data[key]
 
 
-def normalise_loops(data):
-    return [{"id": r.get("loop_id") or "AT-" + r["id"], "kind": "loop", "source": "dashboard",
+def blockers(data):
+    """{loop_id: {blocked_by, unblock_date}} from /api/income-board/blockers ({} if unreadable)."""
+    rows = data.get("rows") if isinstance(data, dict) else None
+    return {r["loop_id"]: {"blocked_by": r.get("blocked_by"), "unblock_date": r.get("unblock_date")}
+            for r in rows or [] if isinstance(r, dict) and r.get("loop_id")}
+
+
+def normalise_loops(data, blocked=None):
+    blocked = blocked or {}
+    return [{**blocked.get(r.get("loop_id"), {}), "id": r.get("loop_id") or "AT-" + r["id"], "kind": "loop", "source": "dashboard",
              "title": r.get("title"), "status": r.get("status"), "raised": (r.get("raised_at") or "")[:10] or None,
              "link": (r.get("airtable") or {}).get("url"), "about": r.get("note") or "", "watch": None,
              "slack": (r.get("source") or {}).get("url") if (r.get("source") or {}).get("kind") == "slack" else None,
@@ -107,6 +116,8 @@ def cdp_fetch_all(port=9222, timeout=20):
             if reason(msg):  # the tab may be mid-navigation or waking up: one more try after a short wait
                 time.sleep(3)
                 msg = ask(url)
+            if reason(msg) and route == ROUTES[2]:
+                continue  # blockers are extra: the loops still pull without them
             if reason(msg):
                 raise PullError(f"fetch failed in the dashboard tab for {route}: {reason(msg)}. "
                                 "Reload the dashboard tab in the debug Chrome, then pull again")
@@ -121,7 +132,7 @@ def cdp_fetch_all(port=9222, timeout=20):
 
 def _parse(result):
     bodies = {}
-    for route in ROUTES:
+    for route in ROUTES[:2]:
         status, rtype, text = result[route]
         if status in (401, 403) or rtype == "opaqueredirect" or 300 <= status < 400:
             raise PullError(NOT_LOGGED_IN)
@@ -131,7 +142,12 @@ def _parse(result):
             bodies[route] = json.loads(text)
         except ValueError:
             raise PullError(f"not JSON from {route}") from None
-    return normalise_loops(bodies[ROUTES[0]]), normalise_watches(bodies[ROUTES[1]])
+    status, _, text = result.get(ROUTES[2], (0, "", ""))
+    try:
+        blocked = blockers(json.loads(text)) if status == 200 else {}
+    except ValueError:
+        blocked = {}
+    return normalise_loops(bodies[ROUTES[0]], blocked), normalise_watches(bodies[ROUTES[1]])
 
 
 def run(path=None, fetcher=cdp_fetch_all, now=None):
@@ -187,7 +203,8 @@ def diff(before, after):
 def dry_run(path, samples):
     samples = Path(samples)
     data = loops.load(path)
-    result = {r: (200, "basic", (samples / f"{r.rsplit('/', 1)[1]}.json").read_text()) for r in ROUTES}
+    result = {r: (200, "basic", (samples / f"{r.rsplit('/', 1)[1]}.json").read_text()) for r in ROUTES
+              if (samples / f"{r.rsplit('/', 1)[1]}.json").exists()}
     ls, ws = _parse(result)
     after = loops.merge(data, ls + ws, datetime.now().astimezone().isoformat(timespec="seconds"))
     lines = [f"pulled: {len(ls)} loops, {len(ws)} watches (owner's rows)"]

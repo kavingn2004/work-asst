@@ -12,7 +12,7 @@ from app import db, drafts
 ROOT = Path(__file__).resolve().parent.parent
 LOOPS = db.DB  # the database file; every path= below means a database file
 
-PULLED = {"title", "status", "raised", "link", "slack", "closed_on", "watch", "last_pulled"}  # link: the loop record; slack: its thread
+PULLED = {"title", "status", "raised", "link", "slack", "closed_on", "watch", "last_pulled", "blocked_by", "unblock_date"}  # link: the loop record; slack: its thread
 OWNER = {"due", "urgent", "how_to_close", "close_msg"}
 # One status rule for every source. 'escalating' is the dashboard's short state while an escalation posts.
 OPEN = {"open", "in progress", "watching", "escalating"}
@@ -85,7 +85,7 @@ def short_id(id_):
 
 def _blank(id_, kind, source, now_iso):
     return {"id": id_, "kind": kind, "source": source, "title": "", "status": "open", "raised": None,
-            "link": None, "slack": None, "closed_on": None, "watch": None, "due": None, "urgent": False, "about": "", "about_edited": False,
+            "link": None, "slack": None, "closed_on": None, "watch": None, "blocked_by": None, "unblock_date": None, "due": None, "urgent": False, "about": "", "about_edited": False,
             "how_to_close": "", "close_msg": "", "closed": False, "closed_at": None,
             "first_seen": now_iso, "last_pulled": None}
 

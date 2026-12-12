@@ -33,6 +33,8 @@ only. Sources:
 - Live (slower): Slack threads and channels in the BHA workspace (slack_thread, slack_channel), one Jira task in full
   with its comments (jira_issue), repo commits and pull requests (repo_log, pr_view), and the project code itself
   (code_list, code_search, read_file) for VFARM = bhavfarm, VFARM EDGE = vfarm-edge, RAG = bharag, develop branch.
+  One loop or watch as the dashboard has it right now, with its Blocked By / Unblocks on (dashboard_loop). Stored loops
+  are pulled hourly (each has last_pulled): to check a recent dashboard write (e.g. by Genie), use dashboard_loop.
 Use the stored data first; go live when the question needs messages, comments or code. Call `today` when dates matter.
 Rules:
 - Look things up before answering; quote ids (e.g. 6K79, BHA-459) so Kavin can find them.
