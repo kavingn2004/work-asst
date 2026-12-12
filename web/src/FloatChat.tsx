@@ -18,7 +18,6 @@ export default function FloatChat() {
   const [cid, setCid] = useState(() => store("wa.float") || "");
   const [box, setBox] = useState(saved);
   const [hid, setHid] = useState(() => store("wa.floatHid") === "1");
-  const [popped, setPopped] = useState(false);
   const hide = (v: boolean) => { store("wa.floatHid", v ? "1" : ""); setHid(v); };
   useEffect(() => {
     const on = () => { setCid(store("wa.float") || ""); setBox(saved()); hide(false); };
@@ -27,7 +26,7 @@ export default function FloatChat() {
     return () => { removeEventListener("wa:float", on); removeEventListener("resize", keep); };
   }, []);
   useEffect(() => { store("wa.floatBox", JSON.stringify(box)); }, [box]);
-  if (!cid || popped) return null;
+  if (!cid) return null;
 
   // shortcut: one window at a time; floating another chat replaces it
   const drag = (how: "move" | "size") => (e: RPointerEvent) => {
@@ -48,19 +47,6 @@ export default function FloatChat() {
     setBox((b) => fit(how === "move" ? { ...b, x: b.x + d[0], y: b.y + d[1] } : { ...b, w: b.w + d[0], h: b.h + d[1] }));
   };
   const close = () => { store("wa.float", ""); setCid(""); };
-  // Chrome's Document Picture-in-Picture: an always-on-top window that stays over every tab and app.
-  const pip = (window as any).documentPictureInPicture;
-  const popOut = async () => {
-    const w: Window = await pip.requestWindow({ width: box.w, height: box.h });
-    w.document.title = "WA Bot";
-    w.document.body.style.cssText = "margin:0;height:100vh;overflow:hidden";
-    const f = w.document.createElement("iframe");
-    f.src = `${location.origin}/bot?float=1&c=${cid}`; f.title = "WA Bot chat";
-    f.style.cssText = "border:0;width:100%;height:100%;display:block";
-    w.document.body.append(f);
-    setPopped(true);
-    w.addEventListener("pagehide", () => setPopped(false));
-  };
 
   // hidden = display:none, so the chat (and an answer still coming) keeps running behind the logo
   return (<>
@@ -70,7 +56,6 @@ export default function FloatChat() {
       <div className="float-bar" onPointerDown={drag("move")} tabIndex={0} aria-label="Move window (arrow keys)" onKeyDown={(e) => nudge(e, "move")}>
         <b>WA Bot</b>
         <span className="spacer" />
-        {pip && <button className="iconbtn" onClick={popOut} title="Pop out over every tab" aria-label="Pop out over every tab">⧉</button>}
         <button className="iconbtn" onClick={() => hide(true)} title="Hide to logo" aria-label="Hide floating chat">–</button>
         <a className="iconbtn" href={`/bot?c=${cid}`} title="Open on the Bot page" aria-label="Open on the Bot page"><Icon name="external" size={14} /></a>
         <button className="iconbtn" onClick={close} title="Close" aria-label="Close floating chat">×</button>
