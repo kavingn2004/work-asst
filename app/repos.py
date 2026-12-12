@@ -12,12 +12,33 @@ from pathlib import Path
 from app import config, db
 
 ROOT = Path(__file__).resolve().parent.parent
-# shortcut: project names are also fixed in projects.NAMES and the web nav; renaming one needs both, upgrade if teams differ
+# Project = GitHub repo. These are the projects: each gets a page, a summary and the bot's code / git tools.
 REPOS = config.items("WA_REPOS", "VFARM=bhanetworkgh/bhavfarm, VFARM EDGE=bhanetworkgh/vfarm-edge, RAG=bhanetworkgh/bharag")
 FIELDS = "number,title,url,headRefName,author,createdAt,mergedAt,isDraft,commits"
 # The owner's own commit identities. A shared GitHub account used by teammates too must not be listed.
 MINE_LOGINS = set(config.words("WA_GIT_LOGINS", "kavin-gn, kavingn2004"))
 MINE_EMAIL_PREFIXES = config.words("WA_GIT_EMAIL_PREFIXES", "kavin, kavingn")
+
+
+# How a Jira task (or loop) is put under a project, from words in its title / labels / epic: first match wins.
+# Projects here without a repo (CRM) are Jira-only.
+WORDS = config.items("WA_PROJECT_WORDS", r"CRM=\b(crm|hubspot)\b, VFARM EDGE=\b(edge|rover|arm|pcb|pi|uno|esp32|rack|relay|sensors?|"
+                     r"wiring|wired|solder|firmware|motor|servo|camera|cam|nft|pump|valve|plumbing|hardware|robotic|cad|3d|print)\b, "
+                     r"VFARM=vfarm, RAG=\b(bharag\d?|rag)\b")
+
+
+def slug(name):
+    """'VFARM EDGE' -> 'vfarm-edge': its page address and Jira label."""
+    return "-".join(name.lower().split())
+
+
+def fill(text):
+    """The bot's texts name the projects as {PROJECTS}, {JIRA_PROJECTS} and {REPOS}; filled from .env."""
+    def either(ns):
+        ns = list(ns)
+        return ", ".join(ns[:-1]) + f" or {ns[-1]}" if len(ns) > 1 else "".join(ns)
+    return (text.replace("{PROJECTS}", either(REPOS)).replace("{JIRA_PROJECTS}", either(dict.fromkeys([*REPOS, *WORDS])))
+            .replace("{REPOS}", ", ".join(f"{n} = {r.split('/')[-1]}" for n, r in REPOS.items())))
 
 
 def prs(repo, state, limit, run=subprocess.run):

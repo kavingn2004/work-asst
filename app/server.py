@@ -37,7 +37,7 @@ CDP = slack.CDP
 # Open buttons may only send Chrome to these sites (the loop record, its Slack thread, the dashboard).
 OPEN_HOSTS = ("slack.com", "airtable.com", urlparse(pull.DASH).hostname, "atlassian.net")
 # Addresses of the React page (it routes them itself); "/" with ?f=… is still the old HTML page.
-PAGES = {"/home", "/bha", "/jira", "/stacx", "/loops", "/tasks", "/vfarm", "/vfarm-edge", "/rag", "/bot", "/today", "/notes"}
+PAGES = {"/home", "/bha", "/jira", "/stacx", "/loops", "/tasks", "/bot", "/today", "/notes"} | {"/" + repos.slug(n) for n in repos.REPOS}
 WEB = Path(os.environ.get("WA_WEB", Path(__file__).resolve().parent.parent / "web" / "dist"))  # built React page
 
 CSS = """
@@ -333,6 +333,7 @@ def api_state():
     j = jira.load()
     out["jira"] = {"issues": j["issues"], "team": j["team"], "last_pull": j["meta"].get("last_pull"), "login": jira.login_status()}
     out["projects"] = projects.load()
+    out["project_words"] = repos.WORDS  # Jira tab grouping, in match order
     out["repos"] = repos.load()
     out["reminders"] = reminders.all_()
     out["notes"] = notes.all_()

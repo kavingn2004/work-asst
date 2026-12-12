@@ -189,7 +189,7 @@ def t_propose_add_reminder(text, at, repeat="none", why=""):
 
 
 # Every new task names its project, in the title and as a label (owner's rule, 06.12.2026).
-PROJECT_TAGS = {"VFARM": "vfarm", "VFARM EDGE": "vfarm-edge", "RAG": "rag", "CRM": "crm"}
+PROJECT_TAGS = {n: repos.slug(n) for n in (*repos.REPOS, *repos.WORDS)}  # Jira projects: WA_REPOS + WA_PROJECT_WORDS
 
 
 TASK_TYPES = ("Implementation", "Plan", "Documentation", "Review", "Reporting", "Fixing", "Physical")
@@ -348,9 +348,9 @@ TOOLS = {
     "dashboard_loop": (t_dashboard_loop, "Read one loop or watch LIVE from the BHA dashboard now (not the hourly copy): every field the dashboard has, plus its Income Board blocker row (blocked_by, unblock_date). Use it to check a recent write, e.g. one Genie just made. id: full id or the last 4 letters.",
                        {"id": S}, ["id"]),
     "get_loop": (t_get_loop, "Everything about one loop or watch: full id or the 4-letter short id (e.g. 6K79).", {"id": S}, ["id"]),
-    "list_jira": (t_list_jira, "My Jira tasks. category: open, done, all, new (To Do), indeterminate (In Progress). project: a word to filter by, e.g. VFARM, rover, RAG, CRM.",
+    "list_jira": (t_list_jira, "My Jira tasks. category: open, done, all, new (To Do), indeterminate (In Progress). project: a word to filter by, e.g. {JIRA_PROJECTS}.",
                   {"category": S, "project": S, "limit": I}),
-    "get_project": (t_get_project, "A project's written summary (about, done, working, todo, blockers) and its repo's open PRs and recent merges. name: VFARM, VFARM EDGE or RAG.",
+    "get_project": (t_get_project, "A project's written summary (about, done, working, todo, blockers) and its repo's open PRs and recent merges. name: {PROJECTS}.",
                     {"name": S}, ["name"]),
     "list_drafts": (t_list_drafts, "Section titles of a drafts tab (bha, jira or stacx), newest first.", {"tab": S}),
     "get_draft": (t_get_draft, "One draft section: tab and its number from list_drafts.", {"tab": S, "n": I}, ["tab", "n"]),
@@ -362,7 +362,7 @@ TOOLS = {
                       {"channel": S}, ["channel"]),
     "jira_issue": (sources.jira_issue, "One Jira task in full, live from Jira: description, comments, attachments (file name, type, size, who, when), status, parent, labels. key like BHA-459.",
                    {"key": S}, ["key"]),
-    "repo_log": (sources.repo_log, "Latest commits of a project's repo (develop branch). project: VFARM (bhavfarm), VFARM EDGE (vfarm-edge), RAG (bharag). path: limit to a folder or file.",
+    "repo_log": (sources.repo_log, "Latest commits of a project's repo (develop branch). project: {REPOS}. path: limit to a folder or file.",
                  {"project": S, "n": I, "path": S}, ["project"]),
     "pr_view": (sources.pr_view, "One pull request in full: description, changed files, comments, reviews.", {"project": S, "number": I}, ["project", "number"]),
     "code_list": (sources.code_list, "List files and folders in a project's code (develop branch). path: folder, empty for the top.", {"project": S, "path": S}, ["project"]),
@@ -398,7 +398,7 @@ TOOLS = {
     "jira_search": (sources.jira_search, "Read any Jira tasks by JQL, e.g. 'assignee = \"Madhan\" AND statusCategory != Done' or 'project = BHA AND duedate <= 7d'. Read only.",
                     {"jql": S, "limit": I}, ["jql"]),
     "jira_find_user": (sources.jira_find_user, "Find Jira people by name (to assign a task).", {"query": S}, ["query"]),
-    "propose_create_jira": (t_propose_create_jira, "Queue creating a Jira task in project BHA. project (REQUIRED): VFARM, VFARM EDGE, RAG or CRM; it becomes the [TAG] at the start of the title and a label. type (REQUIRED): Implementation, Plan, Documentation, Review, Reporting, Fixing or Physical; added as a label. If project or type is not clear, ask Kavin first. assignee: 'me' or a person's name. due: YYYY-MM-DD. labels: list. parent: an epic or parent key. status: optional status to move it to right after creating (e.g. In Progress). Created only when the owner presses Apply.",
+    "propose_create_jira": (t_propose_create_jira, "Queue creating a Jira task in project BHA. project (REQUIRED): {JIRA_PROJECTS}; it becomes the [TAG] at the start of the title and a label. type (REQUIRED): Implementation, Plan, Documentation, Review, Reporting, Fixing or Physical; added as a label. If project or type is not clear, ask Kavin first. assignee: 'me' or a person's name. due: YYYY-MM-DD. labels: list. parent: an epic or parent key. status: optional status to move it to right after creating (e.g. In Progress). Created only when the owner presses Apply.",
                             {"summary": S, "project": {"type": "string", "enum": list(PROJECT_TAGS)}, "type": {"type": "string", "enum": list(TASK_TYPES)},
                              "description": S, "due": S, "assignee": S,
                              "labels": {"type": "array", "items": S}, "parent": S, "status": S, "why": S},
@@ -425,7 +425,7 @@ def tool_list():
     out = []
     for name, spec in TOOLS.items():
         props = spec[2]
-        out.append({"name": name, "description": spec[1].replace("Kavin", config.get("WA_OWNER_NAME", "Kavin")),
+        out.append({"name": name, "description": repos.fill(spec[1].replace("Kavin", config.get("WA_OWNER_NAME", "Kavin"))),
                     "inputSchema": {"type": "object", "properties": props, "required": list(spec[3]) if len(spec) > 3 else []}})
     return out
 

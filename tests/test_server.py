@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from app import drafts, jira, loops, projects
+from conftest import TEST_ENV
 
 ROOT = Path(__file__).resolve().parent.parent
 DRAFT = "==========\nMORNING\n==========\n\nhello\n\n==========\nEVENING\n==========\n\nbye\n"
@@ -43,8 +44,8 @@ def srv(tmp_path, monkeypatch):
     yield f"http://127.0.0.1:{httpd.server_address[1]}", tmp_path
     httpd.shutdown()
     httpd.server_close()
-    for env in ("WA_WEB", "WA_ENV"):
-        monkeypatch.delenv(env)
+    monkeypatch.delenv("WA_WEB")
+    monkeypatch.setenv("WA_ENV", TEST_ENV)  # never unset: jira would fall back to the real .env
     importlib.reload(drafts)
     importlib.reload(loops)
     importlib.reload(jira)

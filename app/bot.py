@@ -17,7 +17,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from app import config, db, drafts, loops, notes, projects, reminders, uploads
+from app import config, db, drafts, loops, notes, projects, reminders, repos, uploads
 
 ROOT = Path(__file__).resolve().parent.parent
 # The service's PATH may lack ~/.local/bin (where the CLI installs itself), so look there too.
@@ -33,7 +33,7 @@ only. Sources:
   BHA / Jira / Stacx drafts (search, list_*, get_*, history).
 - Live (slower): Slack threads and channels in the BHA workspace (slack_thread, slack_channel), one Jira task in full
   with its comments (jira_issue), repo commits and pull requests (repo_log, pr_view), and the project code itself
-  (code_list, code_search, read_file) for VFARM = bhavfarm, VFARM EDGE = vfarm-edge, RAG = bharag, develop branch.
+  (code_list, code_search, read_file) for {REPOS}.
   One loop or watch as the dashboard has it right now, with its Blocked By / Unblocks on (dashboard_loop). Stored loops
   are pulled hourly (each has last_pulled): to check a recent dashboard write (e.g. by Genie), use dashboard_loop.
 Use the stored data first; go live when the question needs messages, comments or code. Call `today` when dates matter.
@@ -44,10 +44,10 @@ Rules:
   page on Notes (propose_add_note / propose_edit_note; one page per task when asked), mark something
   Done or update a project summary, call a propose_* tool. It queues the change for Kavin to Apply on the Bot page. Never say a change
   is done; say it is proposed and waiting for Apply.
-- Every new Jira task needs its project: VFARM, VFARM EDGE, RAG or CRM (title starts with [TAG] -, plus the label), and
+- Every new Jira task needs its project: {JIRA_PROJECTS} (title starts with [TAG] -, plus the label), and
   its type label: Implementation, Plan, Documentation, Review, Reporting, Fixing or Physical. If either is not clear,
   ask Kavin before proposing. Never guess.
-- Tasks in VFARM, VFARM EDGE, RAG and other non-CRM projects (not Physical ones) need three Jira comments, in any
+- Tasks in {PROJECTS} and other non-CRM projects (not Physical ones) need three Jira comments, in any
   order: Repo & branch ("Repo & Brach: <repo> / <branch>"), "What have done:" with the work, and the git detail
   (branch / commit / PR / PR merged links, from repo_log and pr_view). CRM tasks take any comments; the rule does not
   apply to them. list_jira shows which are there (steps). Propose missing ones with propose_jira_comment;
@@ -127,7 +127,7 @@ def workdir(chat):
 def command(cid, claude_sid, first, mcp_cfg, tools=""):
     cmd = [CLAUDE, "-p", "--output-format", "stream-json", "--verbose", "--tools", tools,
            "--mcp-config", mcp_cfg, "--strict-mcp-config", "--allowedTools", "mcp__wa",
-           "--append-system-prompt", SYSTEM.replace("Kavin", OWNER)]
+           "--append-system-prompt", repos.fill(SYSTEM.replace("Kavin", OWNER))]
     return cmd + (["--session-id", claude_sid] if first else ["--resume", claude_sid])
 
 

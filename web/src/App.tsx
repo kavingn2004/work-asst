@@ -7,9 +7,10 @@ import Notes from "./Notes";
 import Today from "./Today";
 import FloatChat from "./FloatChat";
 
-type Route = "home" | DraftKey | "loops" | "tasks" | "p-vfarm" | "p-edge" | "p-rag" | "bot" | "today" | "notes";
-const ROUTES: Route[] = ["home", ...DRAFT_KEYS, "loops", "tasks", "p-vfarm", "p-edge", "p-rag", "bot", "today", "notes"];
-const PROJ_ROUTE: Record<string, string> = { "p-vfarm": "VFARM", "p-edge": "VFARM EDGE", "p-rag": "RAG" };
+// Project pages are "p-<slug>" at /<slug>; the projects come from the server (WA_REPOS in .env).
+type Route = "home" | DraftKey | "loops" | "tasks" | `p-${string}` | "bot" | "today" | "notes";
+const ROUTES: Route[] = ["home", ...DRAFT_KEYS, "loops", "tasks", "bot", "today", "notes"];
+const slug = (name: string) => name.toLowerCase().split(/\s+/).join("-");
 const SHORT: Record<DraftKey, string> = { bha: "BHA", jira: "Jira", stacx: "Stacx" };
 const STATES: LoopState[] = ["overdue", "today", "urgent", "later", "closed"];
 const LABEL: Record<LoopState, string> = { overdue: "Overdue", today: "Today", urgent: "Urgent", later: "Later", closed: "Done" };
@@ -22,9 +23,13 @@ const NOTE: Record<LoopState, string> = {
 const isReady = (l: Loop) => !l.closed && !!l.close_msg.trim();
 
 // Plain addresses: /bha, /loops?s=all, /tasks, /vfarm … (no #). Project pages use friendly names.
-const PATH_OF: Record<string, string> = { home: "/", "p-vfarm": "/vfarm", "p-edge": "/vfarm-edge", "p-rag": "/rag" };
-const ROUTE_OF: Record<string, Route> = Object.fromEntries(ROUTES.map((r) => [PATH_OF[r] ?? `/${r}`, r]));
-const routeFromPath = (): Route => ROUTE_OF[location.pathname.replace(/\/+$/, "") || "/"] ?? "home";
+const PATH_OF: Record<string, string> = { home: "/" };
+const pathOf = (r: string) => PATH_OF[r] ?? `/${r.startsWith("p-") ? r.slice(2) : r}`;
+const ROUTE_OF: Record<string, Route> = Object.fromEntries(ROUTES.map((r) => [pathOf(r), r]));
+const routeFromPath = (): Route => {
+  const p = location.pathname.replace(/\/+$/, "") || "/";
+  return ROUTE_OF[p] ?? (/^\/[a-z0-9-]+$/.test(p) ? `p-${p.slice(1)}` : "home");  // the server only serves known project paths
+};
 const query = (k: string) => new URLSearchParams(location.search).get(k);
 // Move inside the page without a reload; listeners re-read location.
 function navigate(to: string) {
@@ -34,7 +39,7 @@ function navigate(to: string) {
 // Old links like /#/loops?s=all still work: turned into /loops?s=all once, on load.
 if (location.hash.startsWith("#/")) {
   const [r, q] = location.hash.slice(2).split("?");
-  history.replaceState(null, "", (PATH_OF[r] ?? `/${r === "home" ? "" : r}`) + (q ? `?${q}` : ""));
+  history.replaceState(null, "", pathOf(r) + (q ? `?${q}` : ""));
 }
 
 function store(key: string, value?: string): string | null {
@@ -77,7 +82,7 @@ export default function App() {
   const [menu, setMenu] = useState(false);
   const [draftsOpen, setDraftsOpen] = useState(true);
 
-  const load = useCallback(() => getState().then((s) => { setSt(s); setErr(""); }, (e) => setErr(String(e))), []);
+  const load = useCallback(() => getState().then((s) => { useProjects(s); setSt(s); setErr(""); }, (e) => setErr(String(e))), []);
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
     const on = () => { setRoute(routeFromPath()); setMenu(false); scrollTo(0, 0); };
@@ -150,9 +155,8 @@ export default function App() {
         <Nav to="loops" icon="loops" cur={route} n={open.length} hot={counts.overdue > 0}>Loops &amp; watches</Nav>
         <Nav to="tasks" icon="jira" cur={route} n={st?.jira.issues.filter((i) => i.category !== "done").length}>Jira tasks</Nav>
         <div className="grp">Projects</div>
-        <Nav to="p-vfarm" icon="later" cur={route}>VFARM</Nav>
-        <Nav to="p-edge" icon="stacx" cur={route}>VFARM EDGE</Nav>
-        <Nav to="p-rag" icon="search" cur={route}>RAG</Nav>
+        {Object.keys(st?.projects ?? {}).map((n, i) => (
+          <Nav key={n} to={`p-${slug(n)}`} icon={["later", "stacx", "search"][i % 3]} cur={route}>{n}</Nav>))}
         <div className="me"><span className="av">K</span><div><b>Kavin</b><small>Local · nothing is sent</small></div></div>
       </aside>
       {menu && <div className="scrim" onClick={() => setMenu(false)} />}
@@ -176,7 +180,8 @@ export default function App() {
           : route === "bot" ? <Bot />
           : route === "notes" ? <Notes st={st} copy={copy} confirm={confirm} />
           : route === "today" ? <Today st={st} act={act} copy={copy} />
-          : PROJ_ROUTE[route] ? <Project key={route} name={PROJ_ROUTE[route]} st={st} act={act} />
+          : route.startsWith("p-") ? ((name) => name ? <Project key={route} name={name} st={st} act={act} />
+            : <div className="empty">No project at this address.</div>)(Object.keys(st.projects).find((n) => `p-${slug(n)}` === route))
           : <Drafts k={route as DraftKey} st={st} act={act} copy={copy} confirm={confirm} />}
       </main>
 
@@ -198,7 +203,7 @@ export default function App() {
 
 function Nav({ to, icon, cur, n, hot, children }: { to: Route; icon: string; cur: Route; n?: number; hot?: boolean; children: ReactNode }) {
   return (
-    <a href={PATH_OF[to] ?? `/${to}`} className={`nav${cur === to ? " on" : ""}`}>
+    <a href={pathOf(to)} className={`nav${cur === to ? " on" : ""}`}>
       <Icon name={icon} size={16} /><span>{children}</span>
       {n !== undefined && <em className={hot ? "hot" : ""}>{n}</em>}
     </a>
@@ -391,19 +396,19 @@ function Ring({ pct, size = 48, cls = "", label }: { pct: number; size?: number;
 
 /* ---------------- Jira tasks ---------------- */
 
-const PROJECTS = ["VFARM", "VFARM EDGE", "CRM", "RAG"];
-// All tasks sit in one Jira project (BHA), so the tab comes from words in the title, labels and parent epic.
-// Checked in this order; the first match wins.
-const EDGE = /\b(edge|rover|arm|pcb|pi|uno|esp32|rack|relay|sensors?|wiring|wired|solder|firmware|motor|servo|camera|cam|nft|pump|valve|plumbing|hardware|robotic|cad|3d|print)\b/i;
+// All tasks sit in one Jira project (BHA), so the tab comes from words in the title, labels and parent epic:
+// WA_PROJECT_WORDS in .env, checked in order, first match wins. Set from the server on every load.
+let PROJECTS: string[] = [];
+let WORDS: [string, RegExp][] = [];
+function useProjects(s: State) {
+  WORDS = Object.entries(s.project_words ?? {}).map(([n, re]) => [n, new RegExp(re, "i")]);
+  PROJECTS = [...new Set([...Object.keys(s.projects), ...WORDS.map(([n]) => n)])];
+}
 function projectOf(t: JiraIssue): string {
   return projectOfText(`${t.summary} ${t.parent ?? ""} ${(t.labels ?? []).join(" ")}`);
 }
 function projectOfText(text: string): string {
-  if (/\b(crm|hubspot)\b/i.test(text)) return "CRM";
-  if (EDGE.test(text)) return "VFARM EDGE";
-  if (/vfarm/i.test(text)) return "VFARM";
-  if (/\b(bharag\d?|rag)\b/i.test(text)) return "RAG";  // after vFarm: mixed vFarm + RAG tasks stay under vFarm
-  return "Other";
+  return WORDS.find(([, re]) => re.test(text))?.[0] ?? "Other";
 }
 
 // The three Jira comments a task needs (any order). Only for VFARM, VFARM EDGE, RAG and Other:

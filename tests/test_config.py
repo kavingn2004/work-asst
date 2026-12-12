@@ -3,6 +3,7 @@ import importlib
 import pytest
 
 from app import config
+from conftest import TEST_ENV
 
 
 def test_env_file_then_real_env_and_list_formats(tmp_path, monkeypatch):
@@ -17,7 +18,7 @@ def test_env_file_then_real_env_and_list_formats(tmp_path, monkeypatch):
         assert config.on("WA_GIT_APPLY") is False and config.on("WA_NOT_SET") is True
         assert config.get("WA_SLACK_NAME") == "Bob" and config.get("WA_NOT_SET", "d") == "d"
     finally:
-        monkeypatch.delenv("WA_ENV")
+        monkeypatch.setenv("WA_ENV", TEST_ENV)  # back to the test-only .env, never the real one
         importlib.reload(config)
 
 
@@ -28,3 +29,20 @@ def test_git_apply_off_refuses_changes(monkeypatch):
         sources.git_run("VFARM", ["git status"])
     with pytest.raises(ValueError, match="WA_GIT_APPLY"):
         botmcp.t_propose_git("VFARM", ["git status"])
+
+
+def test_projects_come_from_env(tmp_path, monkeypatch):
+    from app import projects, repos
+    f = tmp_path / ".env"
+    f.write_text('WA_REPOS="ALPHA=o/alpha-repo, BETA TWO=o/beta"\nWA_PROJECT_WORDS="OPS=\\bops\\b, ALPHA=alpha"\n')
+    monkeypatch.setenv("WA_ENV", str(f))
+    try:
+        for m in (config, repos, projects):
+            importlib.reload(m)
+        assert projects.NAMES == ("ALPHA", "BETA TWO") and repos.slug("BETA TWO") == "beta-two"
+        assert repos.fill("{PROJECTS} | {JIRA_PROJECTS} | {REPOS}") == \
+            "ALPHA or BETA TWO | ALPHA, BETA TWO or OPS | ALPHA = alpha-repo, BETA TWO = beta"
+    finally:
+        monkeypatch.setenv("WA_ENV", TEST_ENV)  # back to the test-only .env, never the real one
+        for m in (config, repos, projects):
+            importlib.reload(m)

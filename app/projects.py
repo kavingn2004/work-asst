@@ -8,10 +8,10 @@ import os
 from datetime import datetime
 from pathlib import Path
 
-from app import db
+from app import db, repos
 
 ROOT = Path(__file__).resolve().parent.parent
-NAMES = ("VFARM", "VFARM EDGE", "RAG")
+NAMES = tuple(repos.REPOS)  # WA_REPOS in .env
 FIELDS = ("about", "done", "working", "todo", "blockers")
 
 

@@ -97,6 +97,7 @@ export interface State {
   jira: { issues: JiraIssue[]; team: JiraIssue[]; last_pull: { at: string; ok: boolean; reason?: string; issues?: number } | null;
           login: { site: string; email: string; token_set: boolean } };
   projects: Record<string, ProjectSummary>;
+  project_words?: Record<string, string>;  // project -> regex for grouping Jira tasks, in match order
   reminders: Reminder[];
   notes: Note[];
   pending_actions: { id: string; sid: string; type: string }[];
