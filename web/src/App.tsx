@@ -163,6 +163,7 @@ export default function App() {
           <span className="spacer" />
           <a className={`iconbtn${route === "notes" ? " on" : ""}`} href="/notes" aria-label="Notes" title="Notes"><Icon name="note" size={16} /></a>
           {st && <Bell st={st} act={act} toast={setToast} />}
+          <DeskToggle toast={setToast} />
           <Clock />
           <button className="iconbtn" onClick={flipTheme} aria-label={dark ? "Light mode" : "Dark mode"}>
             <Icon name={dark ? "sun" : "moon"} size={16} /></button>
@@ -1073,4 +1074,21 @@ function EditBox({ fields, onSave, onCancel }: { fields: Record<string, string>;
       </div>
     </form>
   );
+}
+
+// The WA logo that floats over the whole desktop, outside the browser (scripts/desk.py as a user service)
+function DeskToggle({ toast }: { toast: (t: string) => void }) {
+  const [on, setOn] = useState<boolean | null>(null);
+  useEffect(() => { fetch("/api/desk").then((r) => r.json()).then((d) => setOn(d.on)).catch(() => {}); }, []);
+  if (on === null) return null;
+  const flip = async () => {
+    const r = await fetch("/desk/toggle", { method: "POST", headers: { "X-WA": "1", "Content-Type": "application/x-www-form-urlencoded" },
+      body: `on=${on ? "0" : "1"}` });
+    if (!r.ok) return toast("Could not change the desktop WA logo");
+    const d = await r.json(); setOn(d.on);
+    toast(d.on ? "WA logo on over the whole desktop" : "WA logo off for the whole desktop");
+  };
+  return <button className={`iconbtn desk-tog${on ? " on" : ""}`} onClick={flip} aria-pressed={on}
+    title={on ? "WA logo over the whole desktop: on (click to turn off)" : "WA logo over the whole desktop: off (click to turn on)"}
+    aria-label="WA logo over the whole desktop"><img src="/favicon.svg" alt="" /></button>;
 }

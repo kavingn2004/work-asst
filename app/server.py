@@ -413,6 +413,8 @@ class Handler(BaseHTTPRequestHandler):
         if url.path.startswith("/api/bot/"):
             c = bot.get_chat(url.path.rsplit("/", 1)[1])
             return self._json(c) if c else self.send_error(404)
+        if url.path == "/api/desk":
+            return self._json({"on": desk_on()})
         if url.path == "/api/state":
             return self._send(200, json.dumps(api_state()).encode(), "application/json")
         if (url.path in PAGES or url.path == "/" and not url.query) and (WEB / "index.html").exists():
@@ -486,6 +488,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(routine.set_task(f.get("key", ""), f.get("add", "1") == "1"))
             except ValueError as e:
                 return self.send_error(400, str(e))
+        if self.path == "/desk/toggle":  # the WA logo floating over the whole desktop (scripts/desk.py)
+            if not self.headers.get("X-WA"):
+                return self.send_error(403, "not from the work asst page")
+            on = parse_qs(self.rfile.read(n).decode()).get("on", [""])[0] == "1"
+            subprocess.run(["systemctl", "--user", "enable" if on else "disable", "--now", DESK], capture_output=True, timeout=30)
+            return self._json({"on": desk_on()})
         if self.path == "/routine/toggle":
             if not self.headers.get("X-WA"):
                 return self.send_error(403, "not from the work asst page")
@@ -685,6 +693,13 @@ class Handler(BaseHTTPRequestHandler):
 def make_server(port=None):
     port = int(os.environ.get("WA_PORT", 8765)) if port is None else port
     return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+
+
+DESK = "work-asst-desk.service"
+
+
+def desk_on():
+    return subprocess.run(["systemctl", "--user", "is-active", "--quiet", DESK], timeout=10).returncode == 0
 
 
 def main():

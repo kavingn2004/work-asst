@@ -562,3 +562,6 @@ body.in-float .col { padding-top: 14px; }
 .act-git { margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--bg); border: 1px solid var(--bd); font-size: 12px;
   white-space: pre-wrap; max-height: 260px; overflow: auto; }
 .act-git.bad { border-color: var(--red); }
+/* top-bar switch for the desktop WA logo: greyed out when off */
+.desk-tog img { width: 18px; height: 18px; display: block; filter: grayscale(1); opacity: .45; }
+.desk-tog.on img { filter: none; opacity: 1; }
