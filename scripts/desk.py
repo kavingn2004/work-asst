@@ -28,14 +28,14 @@ class Desk:
     def __init__(self):
         # chat window: built once, then only shown/hidden
         self.chat = Gtk.Window(title="WA Bot")
-        self.chat.set_default_size(720, 640)
+        self.chat.set_default_size(960, 680)   # over 820px, so the chat list sits beside the chat
         self.chat.set_icon_from_file(str(LOGO))
         over_all(self.chat)
         ctx = WebKit2.WebContext.new_with_website_data_manager(WebKit2.WebsiteDataManager(
             base_data_directory=str(DATA), base_cache_directory=str(DATA / "cache")))
         view = WebKit2.WebView.new_with_context(ctx)
         ua = view.get_settings(); ua.set_user_agent(ua.get_user_agent() + " WADesk")   # the page shows the full Bot page, no app around it
-        self.chat.add(view)
+        self.chat.add(view); view.show()
         self.chat.get_child().load_uri(URL)
         self.chat.connect("delete-event", lambda w, e: w.hide() or True)
 
