@@ -18,6 +18,9 @@ import urllib.parse
 import urllib.request
 from urllib.parse import parse_qs, quote, urlencode, urlparse
 
+# systemd starts us without ~/.local/bin, where git-lfs lives; vfarm-edge checkouts fail without it
+os.environ["PATH"] = f"{Path.home() / '.local/bin'}:{os.environ.get('PATH', '')}"
+
 from app import bot, db, drafts, jira, loops, notes, projects, reminders, repos, routine, sources, uploads
 
 HISTORY = drafts.History(drafts.FILES)
